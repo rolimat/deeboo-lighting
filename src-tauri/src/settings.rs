@@ -2,7 +2,7 @@
 //! The strip's `local_key` never goes through here (spec §12).
 
 use std::collections::BTreeMap;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::ops::RangeInclusive;
 use std::path::Path;
 
@@ -14,7 +14,7 @@ const MAX_NAME: usize = 63;
 const MAX_BYTES: u64 = 64 << 10;
 
 /// `serde_json`'s own message echoes the offending value; only its kind and position are safe to log.
-fn describe(e: &serde_json::Error) -> String {
+pub(crate) fn describe(e: &serde_json::Error) -> String {
     format!("{:?} at {}:{}", e.classify(), e.line(), e.column())
 }
 
@@ -312,13 +312,20 @@ pub(crate) fn keep_aside(path: &Path) {
     }
 }
 
-/// Writes `bytes` to a temp file next to `path`, then renames over it.
-pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+/// Writes `bytes` to a temp file next to `path`, then renames over it. With `durable` the temp file
+/// is synced to disk before the rename, so a power loss never leaves an empty file in place.
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, bytes)?;
+    if durable {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    } else {
+        std::fs::write(&tmp, bytes)?;
+    }
     std::fs::rename(&tmp, path)
 }
 
@@ -327,7 +334,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// # Errors
 /// Returns the I/O (or serialisation) error.
 pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
-    write_atomic(path, &serde_json::to_vec_pretty(s)?)
+    write_atomic(path, &serde_json::to_vec_pretty(s)?, true)
 }
 
 /// Detector thresholds: the panel sets the base, the popover's sensitivity shifts the calm ones
@@ -484,6 +491,19 @@ mod tests {
         assert_eq!(load(&p), s);
         let names: Vec<_> = std::fs::read_dir(d.path()).unwrap().collect();
         assert_eq!(names.len(), 1, "no temp file left behind");
+    }
+
+    #[test]
+    fn a_durable_save_leaves_the_new_file_and_no_temp_file() {
+        let (d, p) = tmp();
+        save(&p, &Settings::default()).unwrap();
+        let s = Settings {
+            phrase_bars: 16,
+            ..Settings::default()
+        };
+        save(&p, &s).unwrap();
+        assert_eq!(load(&p), s);
+        assert!(!d.path().join("settings.json.tmp").exists());
     }
 
     #[test]
