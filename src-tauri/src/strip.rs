@@ -587,6 +587,7 @@ pub async fn listen_segment_count(
 }
 
 /// Keeps `MESSAGE_GAP` between every write on one connection, whoever asks for it.
+/// The gap is kept between slots, not wake times, so timer lateness does not add up.
 /// Only the strip task uses it, one write at a time.
 struct Spaced<P> {
     inner: P,
@@ -604,12 +605,18 @@ impl<P> Spaced<P> {
 
 impl<P: Painter + Sync> Painter for Spaced<P> {
     async fn paint(&self, segments: u8, cmd: &PaintCommand) -> Result<(), StripError> {
-        let last = self.last.lock().ok().and_then(|g| *g); // guard dropped before the await
-        if let Some(t) = last {
-            tokio::time::sleep_until(t + MESSAGE_GAP).await;
-        }
-        if let Ok(mut g) = self.last.lock() {
-            *g = Some(tokio::time::Instant::now());
+        let now = tokio::time::Instant::now();
+        let slot = {
+            let mut g = self
+                .last
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let slot = g.map_or(now, |t| (t + MESSAGE_GAP).max(now));
+            *g = Some(slot);
+            slot
+        }; // guard dropped before the await
+        if slot > now {
+            tokio::time::sleep_until(slot).await;
         }
         self.inner.paint(segments, cmd).await
     }
@@ -1458,6 +1465,25 @@ mod tests {
             sp.paint(10, &bucket()).await.unwrap();
         });
         assert_spaced(&at(&sp.inner), 3);
+    }
+
+    #[test]
+    fn slots_are_counted_from_the_previous_slot() {
+        let sp = Spaced::new(Recorder(Mutex::default()));
+        let t0 = paused(async {
+            let t0 = tokio::time::Instant::now();
+            sp.paint(10, &bucket()).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            sp.paint(10, &bucket()).await.unwrap();
+            tokio::time::sleep_until(t0 + Duration::from_millis(250)).await;
+            sp.paint(10, &bucket()).await.unwrap();
+            t0
+        });
+        let ms: Vec<_> = at(&sp.inner)
+            .iter()
+            .map(|t| (*t - t0).as_millis())
+            .collect();
+        assert_eq!(ms, [0, 125, 250]);
     }
 
     struct Timed(Arc<Recorder>);
