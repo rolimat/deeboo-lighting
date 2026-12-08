@@ -8,6 +8,7 @@ const EDITOR: &str = "editor";
 
 /// Editor sections; anything else is rejected by serde.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum Section {
     Sets,

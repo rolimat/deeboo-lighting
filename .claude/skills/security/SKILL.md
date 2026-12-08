@@ -46,6 +46,7 @@ App and webview
 - [ ] Every IPC input is validated in Rust: types, ranges (segments, DP 61 <= 255 bytes, steps, H/S/V, BPM), text lengths.
 - [ ] Config and library validated on load (schema version, limits). Invalid file: keep a copy, start with
       defaults, no data loss, no crash.
+- [ ] No type holding a secret derives ts_rs::TS; the wire test proves wire.ts has no `key`, `token`, `secret`, `password` or `user_code`.
 - [ ] MIDI parser accepts only the real-time clock bytes and ignores the rest.
 Rust
 - [ ] `#![forbid(unsafe_code)]` in our crates; `clippy::unwrap_used` / `expect_used` denied outside tests.

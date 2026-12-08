@@ -1,187 +1,53 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { StripStatus, Status, Settings, MomentName, Selection } from "../api";
+export type {
+  Cause,
+  DetectorEvent,
+  DeviceDto,
+  Hsv,
+  Interval,
+  Library,
+  LibrarySet,
+  MomentName,
+  MomentSet,
+  Order,
+  Palette,
+  PaletteChange,
+  PatternName,
+  Piece,
+  Progress,
+  QrMatrix,
+  Role,
+  Section,
+  Selection,
+  SeqRef,
+  Sequence,
+  Settings,
+  Status,
+  Step,
+  StepLen,
+  StripStatus,
+  Thresholds,
+  WizardState,
+  WizardStep,
+} from "../wire";
 
-export interface QrMatrix {
-  size: number;
-  /** Row-major, `true` = dark. The only cloud-derived secret that crosses IPC; never logged. */
-  modules: boolean[];
-}
-
-export interface DeviceDto {
-  id: string;
-  name: string;
-  product: string;
-  online: boolean;
-  supported: boolean;
-  /** Why it can't be chosen, when its data is the cause. */
-  reason?: string | null;
-}
-
-export type WizardStep = "login" | "devices" | "search" | "segments" | "save";
-
-/** Mirrors `WizardState` in `src-tauri/src/wizard/state.rs`. */
-export type WizardState =
-  | { kind: "idle" }
-  | { kind: "waitingScan"; qr: QrMatrix; expiresAtUs: number }
-  | { kind: "chooseStrip"; devices: DeviceDto[] }
-  | { kind: "searching"; device: DeviceDto; sinceUs: number; help: boolean }
-  | { kind: "listening"; device: DeviceDto; sinceUs: number }
-  | { kind: "identify"; device: DeviceDto; segments: number }
-  | { kind: "saved"; device: DeviceDto; segments: number }
-  | { kind: "failed"; step: WizardStep; message: string };
-
-export type PatternName =
-  | "crossPairs"
-  | "colourAndDark"
-  | "whiteBackbeat"
-  | "outsideIn"
-  | "halvesBlink"
-  | "crossPairsWhiteBackbeat"
-  | "colourDarkWhite"
-  | "outsideInWithDark"
-  | "mirrorWithWhite"
-  | "colourAndDarkTwoBars"
-  | "everyOtherBeat"
-  | "halvesWhiteBackbeat"
-  | "outsideInTwoBars"
-  | "crossPairsWhiteTurnaround"
-  | "endsCentreAllDark"
-  | "washAndSoften"
-  | "endsWhiteThenWash"
-  | "slowFadeToDark"
-  | "colourAndWhite"
-  | "centreToEnds"
-  | "colourCycle"
-  | "fadeAndReturn"
-  | "slowWhiteBreath"
-  | "longWash"
-  | "whiteEndsSlowly"
-  | "strobe"
-  | "converge"
-  | "colourStrobe"
-  | "oddEvenStrobe"
-  | "convergeThenStrobe"
-  | "halves"
-  | "oddEvenThenStrobe"
-  | "fourPartChase";
-export type Interval = { bars: number } | "oncePerBreak";
-export type SeqRef = { id: number } | "generated" | { pattern: PatternName };
-export type PaletteChange = "atDrop" | { bars: number };
-export type Order = "inOrder" | "random" | "fixed";
-export interface Piece {
-  x: number;
-  y: number;
-  /** Degrees clockwise, a multiple of 15 below 360. */
-  angle: number;
-  /** Cells, 1 to 4. */
-  len: number;
-}
-export interface Hsv {
-  h: number;
-  s: number;
-  v: number;
-}
-export interface Palette {
-  name: string;
-  principal: Hsv;
-  contraste: Hsv;
-  suave: Hsv;
-}
-export interface Step {
-  len: string;
-  roles: string[];
-}
-export interface Sequence {
-  name: string;
-  moment: string;
-  /** Steps cross-fade into each other (Rust `Sequence.fade`). */
-  fade: boolean;
-  steps: Step[];
-}
-export interface MomentSet {
-  sequences: SeqRef[];
-  order: Order;
-  interval: Interval;
-}
-export interface LibrarySet {
-  id: number;
-  name: string;
-  rhythm: MomentSet;
-  calm: MomentSet;
-  buildup: MomentSet;
-  palettes: number[];
-  paletteOrder: Order;
-  paletteChange: PaletteChange;
-}
-/**
- * Mirrors `light_core::library::Library`. Ids are assigned by Rust: an id the saved library does not
- * have is a client-side handle for a new entry (use any unused number, e.g. a counter from 1_000_000);
- * Rust gives it the next free id and rewrites every reference to it. `saveLibrary` returns the
- * library with the real ids.
- */
-export interface Library {
-  schemaVersion: 3;
-  shape: { pieces: Piece[] };
-  palettes: [number, Palette][];
-  sequences: [number, Sequence][];
-  sets: LibrarySet[];
-  activeSet: number;
-  activePalette: number | null;
-}
-
-export interface Thresholds {
-  calmKickDb: number;
-  calmHighDb: number;
-  riserDb: number;
-}
-/** Mirrors `DetectorEvent` in `src-tauri/src/runtime.rs`: one beat, band levels in dB. */
-export interface DetectorEvent {
-  kickDb: number;
-  subDb: number;
-  highDb: number;
-  kickRefDb: number;
-  subRefDb: number;
-  highRefDb: number;
-  moment: MomentName;
-  /** Why the moment last changed; null before any change. */
-  cause: Cause | null;
-  progress: Progress;
-}
-
-export type Cause =
-  | "riser"
-  | "approach"
-  | "attacks"
-  | "hits"
-  | "quiet"
-  | "teaser"
-  | "groove"
-  | "kickDrop"
-  | "hatsDrop"
-  | "slowReturn"
-  | "collapse"
-  | "timeout"
-  | "softBreak"
-  | "phraseStart"
-  | "undo";
-
-/** Mirrors `Progress` in `light-core`: how close the Build-up evidence is. */
-export interface Progress {
-  highBarDb: number | null;
-  riserBars: number;
-  riserNeedBars: number;
-  riserRiseDb: number;
-  riserNeedDb: number;
-  /** The last bar is within `riser_level_db` of the highs reference. */
-  riserNearRef: boolean;
-  approachCalmBars: number;
-  approachNeedBars: number;
-  approachAboveDb: number;
-  approachNeedAboveDb: number;
-  approachRiseDb: number;
-  approachNeedRiseDb: number;
-}
+import type {
+  DetectorEvent,
+  Library,
+  MomentName,
+  Palette,
+  PatternName,
+  SeqRef,
+  Section,
+  Selection,
+  Sequence,
+  Settings,
+  Status,
+  StripStatus,
+  Thresholds,
+  WizardState,
+} from "../wire";
 
 /** The editor's only door to Rust; components never import `@tauri-apps/api`. */
 export const api = {
@@ -236,8 +102,8 @@ export const api = {
   /** The live readout; the backend pushes it on every change (event `status`). */
   getFullStatus: (): Promise<Status> => invoke("get_status"),
   /** The editor was already open and was asked to show another tab (event `editor-section`). */
-  onSection: (cb: (section: string) => void): Promise<UnlistenFn> =>
-    listen<string>("editor-section", (e) => cb(e.payload)),
+  onSection: (cb: (section: Section) => void): Promise<UnlistenFn> =>
+    listen<Section>("editor-section", (e) => cb(e.payload)),
   onStatus: (cb: (status: Status) => void): Promise<UnlistenFn> =>
     listen<Status>("status", (e) => cb(e.payload)),
   /** The editor's Detection section is open (`true`) or closed: `detector` events flow only while open. */

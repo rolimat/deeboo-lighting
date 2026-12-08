@@ -1,4 +1,4 @@
-//! IPC commands. Every DTO here is mirrored in `ui/src/api.ts`.
+//! IPC commands. The TypeScript side of every DTO here is generated into `ui/src/wire.ts` by `src-tauri/src/wire.rs`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TrySendError;
@@ -29,6 +29,7 @@ const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(22);
 const ENGINE_DONE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum StripStatus {
     NotConfigured,
@@ -41,6 +42,7 @@ pub enum StripStatus {
         reported: u8,
         /// The strip's LAN address (private ranges only), when known.
         #[serde(skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional, type = "string"))]
         ip: Option<std::net::Ipv4Addr>,
     },
     Error,
@@ -51,6 +53,7 @@ pub enum StripStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct MidiStatus {
     pub source: Option<String>,
     pub ok: bool,
@@ -58,21 +61,26 @@ pub struct MidiStatus {
 
 /// Live audio: open only while playing with Auto and Lights on.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct AudioStatus {
     pub ok: bool,
     /// The capture could not open or died; retried on the next play.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub failed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub device: Option<String>,
     /// Peak of the last beat in dBFS.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub level_db: Option<f32>,
 }
 
 /// The look the popover names: the active set and the palette in force.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct Selection {
     pub set: String,
@@ -83,6 +91,7 @@ pub struct Selection {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteView {
     pub name: String,
@@ -123,8 +132,9 @@ pub enum Pick {
 
 /// What the popover shows; the engine thread publishes it only while the popover is visible.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-#[allow(clippy::struct_excessive_bools)] // mirrors the UI's status object
+#[allow(clippy::struct_excessive_bools)] // the UI's status type is generated from this one
 pub struct Status {
     pub strip: StripStatus,
     pub bpm: Option<f32>,
@@ -145,9 +155,11 @@ pub struct Status {
 
 /// `PlayingClip` for the UI.
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ClipDto {
     pub moment: MomentDto,
+    #[cfg_attr(test, ts(type = "number"))]
     pub index: usize,
     pub elapsed: u32,
     pub total: u32,
@@ -179,6 +191,8 @@ impl Status {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "MomentName"))]
 #[serde(rename_all = "camelCase")]
 pub enum MomentDto {
     Rhythm,
@@ -198,6 +212,8 @@ impl From<Moment> for MomentDto {
 
 /// What the popover can ask of the show; anything else is rejected by serde.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "UiCommand"))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum UiCommandDto {
     Lights { on: bool },
@@ -609,6 +625,7 @@ pub fn save_settings(
 
 /// The Detection panel's sliders, in dB; rounded to a tenth and range-checked on save.
 #[derive(Debug, Clone, Copy, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[allow(clippy::struct_field_names)] // the wire names are the settings keys
 pub struct Thresholds {

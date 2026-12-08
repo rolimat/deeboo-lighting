@@ -27,7 +27,7 @@ vi.mock("./api", () => ({
     patternSequence: vi.fn(),
   },
 }));
-import { api, type WizardState } from "./api";
+import { api, type Section, type WizardState } from "./api";
 import { App } from "./App";
 import { renumbering } from "./state/renumber-mock";
 import type { Library } from "./api";
@@ -116,7 +116,8 @@ it("opens_on_the_section_in_the_url", async () => {
 it("switches_tab_when_the_open_editor_is_told_a_section", async () => {
   let push: (s: string) => void = () => {};
   vi.mocked(api.onSection).mockImplementation(async (cb) => {
-    push = cb;
+    // the "nonsense" case below is a bad value coming over IPC, outside the wire type
+    push = (s) => cb(s as Section);
     return () => {};
   });
   vi.mocked(api.getStatus).mockResolvedValue({ kind: "notConfigured" });
@@ -138,7 +139,14 @@ it("wizard_shows_its_own_state_not_runtime_not_connected", async () => {
   const root = document.createElement("div");
   await mount(root);
   expect(root.querySelector("section")?.textContent).toContain("not connected");
-  const device = { id: "a", name: "dj lights", product: "P", online: true, supported: true };
+  const device = {
+    id: "a",
+    name: "dj lights",
+    product: "P",
+    online: true,
+    supported: true,
+    reason: null,
+  };
   await act(async () => push({ kind: "listening", device, sinceUs: 1 }));
   const text = root.querySelector("section")?.textContent ?? "";
   expect(text).toContain("Connected to dj lights — waiting for paint data");
@@ -249,7 +257,7 @@ it("a_library_edit_after_a_re_pair_keeps_the_new_segment_count", async () => {
   document.body.append(root);
   await mount(root);
   vi.mocked(api.getLibrary).mockResolvedValue(lib(3)); // Rust rebuilt it for the new strip
-  const device = { id: "a", name: "dj", product: "P", online: true, supported: true };
+  const device = { id: "a", name: "dj", product: "P", online: true, supported: true, reason: null };
   await act(async () => push({ kind: "saved", device, segments: 3 }));
   const click = (el?: Element) => act(async () => void (el as HTMLElement).click());
   await click([...root.querySelectorAll("[role=tab]")].find((b) => b.textContent === "Sets"));

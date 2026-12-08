@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
 import { render } from "preact";
-import type { Library, Sequence } from "../api";
+import type { Library, Role, Sequence } from "../api";
 
 vi.mock("../api", () => ({
   api: {
@@ -20,7 +20,7 @@ import { renumbering } from "../state/renumber-mock";
 import { SequencesTab, type BarActions } from "./SequencesTab";
 
 const hsv = (h: number) => ({ h, s: 1000, v: 1000 });
-const roles = (...r: string[]) => r;
+const roles = (...r: Role[]) => r;
 const pulse = (): Sequence => ({
   name: "Pulse",
   moment: "rhythm",

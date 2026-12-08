@@ -29,6 +29,7 @@ pub(crate) fn read_capped(path: &Path, max: u64) -> io::Result<Option<String>> {
 
 /// When the Dock icon shows; anything else is rejected by serde.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum ShowInDock {
     /// Only while the editor window is open.
@@ -50,6 +51,7 @@ pub const SYSTEM_DEFAULT: &str = "";
 
 /// The detector settings that belong to one audio input.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DetectorConfig {
     pub sensitivity: u8,
@@ -89,6 +91,7 @@ impl DetectorConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct Settings {
     pub midi_source: Option<String>,

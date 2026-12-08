@@ -1,5 +1,3 @@
-import type { Step } from "../api";
-
 const HALF_BEATS: Record<string, number> = { half: 1, one: 2, two: 4, four: 8 };
 
 /**
@@ -8,7 +6,8 @@ const HALF_BEATS: Record<string, number> = { half: 1, one: 2, two: 4, four: 8 };
  * loops, and nothing restarts it on bar or phrase boundaries (only a moment change or a new Start).
  * The fixture `player-fixture.json` is generated from the engine and checked in both languages.
  */
-export function stepAt(sequence: { steps: Pick<Step, "len">[] }, halfBeat: number): number {
+export function stepAt(sequence: { steps: { len: string }[] }, halfBeat: number): number {
+  // `{ len: string }[]`, not `Step[]`: also run against a JSON fixture, so an unknown length must be tolerated.
   const lens = sequence.steps.map((s) => HALF_BEATS[s.len] ?? 1);
   const total = lens.reduce((a, b) => a + b, 0);
   if (total === 0) return 0;
@@ -19,7 +18,7 @@ export function stepAt(sequence: { steps: Pick<Step, "len">[] }, halfBeat: numbe
 
 /** What the strip shows at `halfBeat`: step `idx`, fading from step `from` (null = no fade) at `t` in (0, 1]. */
 export function frameAt(
-  sequence: { moment: string; fade: boolean; steps: Pick<Step, "len">[] },
+  sequence: { moment: string; fade: boolean; steps: { len: string }[] },
   halfBeat: number,
 ): { idx: number; from: number | null; t: number } {
   const lens = sequence.steps.map((s) => HALF_BEATS[s.len] ?? 1);

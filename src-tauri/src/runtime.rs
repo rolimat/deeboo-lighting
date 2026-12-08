@@ -162,6 +162,7 @@ fn detect_beat<A: AudioPort>(
 /// What the Detection panel draws for one beat; sent only while it is open.
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct DetectorEvent {
     pub kick_db: f32,
     pub sub_db: f32,

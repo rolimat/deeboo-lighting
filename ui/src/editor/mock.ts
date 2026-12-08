@@ -3,12 +3,13 @@ import type {
   DetectorEvent,
   Library,
   PatternName,
+  Role,
   Sequence,
   Thresholds,
   api as realApi,
 } from "./api";
 import { fromCells } from "./sequences/cells";
-import { PATTERNS as PATTERN_LISTS } from "./sequences/SequencesTab";
+import { PATTERNS as PATTERN_LISTS } from "../wire";
 
 /** Dev-only (`npm run dev`, open `editor.html?mock`); the marker lets the build check prove it is gone from dist. */
 export const MOCK_MARKER = "__DEEBOO_EDITOR_MOCK_HARNESS__";
@@ -18,16 +19,16 @@ const SEGS = 8;
 /** A sequence of `bars` bars from a (segment, half-beat) -> role rule. */
 const gen = (
   name: string,
-  moment: string,
+  moment: MomentName,
   bars: number,
-  role: (s: number, h: number) => string,
+  role: (s: number, h: number) => Role,
 ) => {
   const cols = Array.from({ length: bars * 8 }, (_, h) =>
     Array.from({ length: SEGS }, (_, s) => role(s, h)),
   );
   return { name, moment, fade: true, steps: fromCells(cols) } satisfies Sequence;
 };
-const PATTERNS: Record<string, (s: number, h: number) => string> = {
+const PATTERNS: Record<string, (s: number, h: number) => Role> = {
   halves: (s, h) => (s < 4 === (Math.floor(h / 2) % 2 === 0) ? "principal" : "contraste"),
   snake: (s, h) => (s === Math.floor(h / 2) % SEGS ? "principal" : "off"),
   drift: (s, h) => (s === Math.floor(h / 4) % SEGS ? "suave" : "off"),
@@ -296,7 +297,7 @@ export function installMock(api: typeof realApi): void {
     // one step of "Strobe" costs two messages, to show the warning
     messageCounts: async (s: Sequence) =>
       s.steps.map((_, i) => (s.name === "Strobe" && i === 1 ? 2 : 1)),
-    previewGenerated: async (m: string) =>
+    previewGenerated: async (m: MomentName) =>
       gen(
         "Generated",
         m,
