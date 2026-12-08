@@ -469,7 +469,8 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
 
     fn flush(&self, cmds: Vec<PaintCommand>) {
         let Some(tx) = &self.strip_tx else { return };
-        if !matches!(self.strip, StripStatus::Connected { .. }) {
+        // A paint would overwrite the identify flash; `after` repaints everything when it ends.
+        if !matches!(self.strip, StripStatus::Connected { .. }) || self.identify_at.is_some() {
             return;
         }
         for cmd in cmds {
@@ -1414,6 +1415,64 @@ mod tests {
             "full scene repainted after the flash"
         );
         assert_eq!(c.deadline(), None);
+    }
+
+    /// Ticks every deadline before `until_us` and returns what reached the strip task meanwhile.
+    fn sent_before(
+        c: &mut TestCore,
+        rx: &mut tokio::sync::mpsc::UnboundedReceiver<StripMsg>,
+        until_us: u64,
+    ) -> Vec<PaintCommand> {
+        let mut out = Vec::new();
+        for _ in 0..40 {
+            while let Ok(m) = rx.try_recv() {
+                if let StripMsg::Paint(p) = m {
+                    out.push(p);
+                }
+            }
+            match c.deadline() {
+                Some(d) if d < until_us => c.tick(d),
+                _ => break,
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn paints_wait_while_an_identify_flash_is_showing() {
+        let (mut c, mut rx, _) = core(true);
+        c.handle(Input::StripState(connected()), 1_000);
+        let _ = painted(&mut c, &mut rx);
+        let end = 2_000_000 + IDENTIFY_FLASH_US;
+        c.handle(Input::Identify(3), 2_000_000);
+        assert!(matches!(rx.try_recv(), Ok(StripMsg::Identify(3))));
+        // A repaint the engine asks for mid-flash would overwrite the white segment.
+        c.handle(Input::Ui(UiCommand::Brightness(40)), 2_300_000);
+        let during = sent_before(&mut c, &mut rx, end);
+        assert!(during.is_empty(), "paints during the flash: {during:?}");
+        c.tick(end);
+        let after = painted(&mut c, &mut rx);
+        assert!(!after.is_empty(), "the scene is repainted after the flash");
+    }
+
+    #[test]
+    fn lights_off_during_an_identify_flash_still_ends_dark() {
+        let (mut c, mut rx, _) = core(true);
+        c.handle(Input::StripState(connected()), 1_000);
+        let _ = painted(&mut c, &mut rx);
+        let end = 2_000_000 + IDENTIFY_FLASH_US;
+        c.handle(Input::Identify(3), 2_000_000);
+        assert!(matches!(rx.try_recv(), Ok(StripMsg::Identify(3))));
+        c.handle(Input::Ui(UiCommand::Lights(false)), 2_300_000);
+        let during = sent_before(&mut c, &mut rx, end);
+        assert!(during.is_empty(), "paints during the flash: {during:?}");
+        c.tick(end);
+        let after = painted(&mut c, &mut rx);
+        let all: Vec<u8> = (1..=10).collect();
+        assert!(
+            matches!(after.last(), Some(PaintCommand::Eraser { segments }) if *segments == all),
+            "the strip ends dark: {after:?}"
+        );
     }
 
     #[test]
