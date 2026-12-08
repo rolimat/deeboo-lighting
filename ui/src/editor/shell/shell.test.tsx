@@ -1,38 +1,30 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
 import { render } from "preact";
-import type { Settings, Status } from "../../api";
 
-vi.mock("../api", () => ({
-  api: {
-    getSettings: vi.fn(),
-    saveSettings: vi.fn(),
-    getFullStatus: vi.fn(),
-    onStatus: vi.fn(async () => () => {}),
-  },
-}));
 import { api } from "../api";
+import { defaultSettings, defaultStatus } from "../../fake/defaults";
+import { useFake } from "../../fake/vitest";
 import { TopBar } from "./TopBar";
 import { HelpProvider } from "./Help";
 
-const settings = { helpTooltips: true } as Settings;
+const settings = defaultSettings();
+const h = useFake(api);
 const save = { state: "saved" as const };
 
 async function mount(ui: preact.ComponentChild) {
-  vi.mocked(api.getSettings).mockResolvedValue(settings);
-  vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
-  vi.mocked(api.getFullStatus).mockResolvedValue({ bpm: null } as unknown as Status);
   const root = document.createElement("div");
   document.body.append(root);
   await act(async () => {
     render(<HelpProvider>{ui}</HelpProvider>, root);
     await new Promise((r) => setTimeout(r));
   });
+  // the real facade over the fake takes a few more promise hops than a canned mock did
+  await act(async () => void (await new Promise((r) => setTimeout(r))));
   return root;
 }
 afterEach(() => {
   document.body.innerHTML = "";
-  vi.resetAllMocks();
 });
 
 const bar = (extra: Partial<Parameters<typeof TopBar>[0]> = {}) => (
@@ -106,17 +98,15 @@ it("save_error_is_shown_in_red", async () => {
 });
 
 it("live_readout_formats_status", async () => {
-  vi.mocked(api.onStatus).mockImplementation(async (cb) => {
-    cb({
-      bpm: 122,
-      playing: true,
-      beatInBar: 2,
-      barInPhrase: 3,
-      phraseBars: 8,
-      moment: "rhythm",
-    } as unknown as Status);
-    return () => {};
-  });
+  h.fake.state.status = {
+    ...defaultStatus(),
+    bpm: 122,
+    playing: true,
+    beatInBar: 2,
+    barInPhrase: 3,
+    phraseBars: 8,
+    moment: "rhythm",
+  };
   const root = await mount(bar());
   expect(root.querySelector("[aria-label='Live']")?.textContent).toBe(
     "● 122.0 BPM · beat 2 · phrase: bar 3 of 8 · Rhythm",
@@ -124,17 +114,15 @@ it("live_readout_formats_status", async () => {
 });
 
 it("live_readout_never_truncates_the_moment", async () => {
-  vi.mocked(api.onStatus).mockImplementation(async (cb) => {
-    cb({
-      bpm: 122,
-      playing: true,
-      beatInBar: 2,
-      barInPhrase: 3,
-      phraseBars: 8,
-      moment: "calm",
-    } as unknown as Status);
-    return () => {};
-  });
+  h.fake.state.status = {
+    ...defaultStatus(),
+    bpm: 122,
+    playing: true,
+    beatInBar: 2,
+    barInPhrase: 3,
+    phraseBars: 8,
+    moment: "calm",
+  };
   const root = await mount(bar());
   const live = root.querySelector("[aria-label='Live']");
   const moment = live?.querySelector("[data-moment]");
@@ -165,17 +153,15 @@ it("top_bar_is_a_single_row_of_bordered_icon_buttons", async () => {
 });
 
 it("live_readout_has_a_teal_dot_and_a_bold_moment", async () => {
-  vi.mocked(api.onStatus).mockImplementation(async (cb) => {
-    cb({
-      bpm: 90,
-      playing: true,
-      beatInBar: 1,
-      barInPhrase: 1,
-      phraseBars: 4,
-      moment: "calm",
-    } as unknown as Status);
-    return () => {};
-  });
+  h.fake.state.status = {
+    ...defaultStatus(),
+    bpm: 90,
+    playing: true,
+    beatInBar: 1,
+    barInPhrase: 1,
+    phraseBars: 4,
+    moment: "calm",
+  };
   const root = await mount(bar());
   const live = root.querySelector("[aria-label='Live']");
   expect(live?.classList.contains("text-accent")).toBe(false);
