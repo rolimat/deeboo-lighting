@@ -9,6 +9,10 @@ use crate::scene::{apply, diff};
 /// Minimum gap between two messages to the strip.
 pub const MESSAGE_GAP_US: u64 = 125_000;
 
+/// Sends go out at least this long before their step (one MIDI tick at 125 BPM). With no lead a
+/// step's send time is the next half pulse, which replans and would drop it before it went out.
+pub const MIN_LEAD_US: u64 = 20_000;
+
 /// Matches no real scene, so the next diff repaints everything.
 const UNKNOWN: Colour = Some(Hsv {
     h: u16::MAX,
@@ -35,7 +39,9 @@ impl Scheduler {
     /// Replaces unsent messages with the diff of `desired` against the sent state.
     pub fn plan(&mut self, now_us: u64, step_at_us: u64, lead_us: u64, desired: &[Colour]) {
         self.pending.clear();
-        let mut at = step_at_us.saturating_sub(lead_us).max(now_us);
+        let mut at = step_at_us
+            .saturating_sub(lead_us.max(MIN_LEAD_US))
+            .max(now_us);
         if let Some(last) = self.last_send_us {
             at = at.max(last.saturating_add(MESSAGE_GAP_US));
         }
