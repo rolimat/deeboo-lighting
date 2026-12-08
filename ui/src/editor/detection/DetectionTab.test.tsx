@@ -4,57 +4,29 @@ import { render } from "preact";
 import type { Settings, Status } from "../../api";
 import type { DetectorEvent } from "../api";
 
-vi.mock("../api", () => ({
-  api: {
-    getSettings: vi.fn(),
-    saveSettings: vi.fn(),
-    getFullStatus: vi.fn(),
-    onStatus: vi.fn(),
-    detectionWatch: vi.fn(async () => {}),
-    setDetectionThresholds: vi.fn(async () => ({})),
-    onDetector: vi.fn(),
-  },
-}));
 import { api } from "../api";
+import { backend } from "../../ipc";
+import { defaultSettings, defaultStatus } from "../../fake/defaults";
+import { settle, useFake } from "../../fake/vitest";
 import { DetectionTab } from "./DetectionTab";
 
 const settings = (over: Partial<Settings> = {}): Settings => ({
-  midiSource: null,
-  audioInput: null,
-  phraseBars: 8,
-  sensitivity: 5,
-  brightnessPct: 100,
-  leadMs: 100,
-  lightsOn: true,
+  ...defaultSettings(),
   calmKickDb: 14,
   calmHighDb: 10,
-  helpTooltips: true,
-  showInDock: "editor",
-  detectorByInput: {},
   riserDb: 6,
   ...over,
 });
-const hsv = { h: 0, s: 0, v: 0 };
 const status = (over: Partial<Status> = {}): Status => ({
+  ...defaultStatus(),
   strip: { kind: "notFound" },
   bpm: 122,
   playing: true,
   beatInBar: 1,
   barInPhrase: 1,
-  phraseBars: 8,
   moment: "rhythm",
-  auto: true,
-  predicted: false,
-  lightsOn: true,
   midi: { source: "Clock A", ok: true },
   audio: { ok: true, device: "Mic B", levelDb: -20 },
-  selection: {
-    set: "",
-    setId: 1,
-    paletteAuto: true,
-    palette: { name: "", colours: [hsv, hsv, hsv] },
-  },
-  clip: null,
   ...over,
 });
 const beat = (over: Partial<DetectorEvent> = {}): DetectorEvent => ({
@@ -88,14 +60,15 @@ const climbing = (over: Partial<DetectorEvent> = {}): DetectorEvent =>
   beat({ progress: { ...beat().progress, highBarDb: -20, riserRiseDb: 4 }, ...over });
 
 let root: HTMLElement;
-let push: (e: DetectorEvent) => void = () => {};
-const unlisten = vi.fn();
+const h = useFake(api, () => ({ settings: settings() }));
+const push = (e: DetectorEvent) => h.fake.emit("detector", e);
 const mount = async (st: Status = status(), goSetup = vi.fn()) => {
-  vi.mocked(api.getFullStatus).mockResolvedValue(st);
+  h.fake.state.status = st;
   await act(async () => {
     render(<DetectionTab onGoSetup={goSetup} />, root);
     await vi.advanceTimersByTimeAsync(0);
   });
+  await settle();
   return goSetup;
 };
 const line = (name: string) => {
@@ -110,22 +83,20 @@ beforeEach(() => {
   vi.useFakeTimers();
   root = document.createElement("div");
   document.body.append(root);
-  vi.mocked(api.getSettings).mockResolvedValue(settings());
-  vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
-  vi.mocked(api.onStatus).mockResolvedValue(unlisten);
-  vi.mocked(api.onDetector).mockImplementation(async (cb) => {
-    push = cb;
-    return unlisten;
-  });
 });
 afterEach(async () => {
   await act(async () => render(null, root));
   root.remove();
-  vi.clearAllMocks();
   vi.useRealTimers();
 });
 
 it("watches_while_mounted", async () => {
+  const unlisten = vi.fn();
+  // The real fake listener, plus a probe on the unsubscribe the component must call.
+  vi.mocked(api.onDetector).mockImplementation(async (cb) => {
+    const off = await backend.listen("detector", cb);
+    return () => (unlisten(), off());
+  });
   await mount();
   expect(api.detectionWatch).toHaveBeenCalledWith(true);
   await act(async () => render(null, root));
@@ -154,7 +125,7 @@ it("threshold_label_in_words", async () => {
 
 it("calm_lines_show_the_sensitivity_the_detector_applies", async () => {
   // Sensitivity 9 lowers the calm thresholds by 4 dB; the riser is not shifted.
-  vi.mocked(api.getSettings).mockResolvedValue(settings({ sensitivity: 9 }));
+  h.fake.state.settings = settings({ sensitivity: 9 });
   await mount();
   push(beat());
   await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
@@ -402,9 +373,7 @@ it("arrow_keys_move_a_threshold_by_one_db", async () => {
 });
 
 it("shows_the_active_inputs_values", async () => {
-  vi.mocked(api.getSettings).mockResolvedValue(
-    settings({ audioInput: "Mic B", sensitivity: 9, calmKickDb: 22 }),
-  );
+  h.fake.state.settings = settings({ audioInput: "Mic B", sensitivity: 9, calmKickDb: 22 });
   await mount();
   expect(root.querySelector<HTMLInputElement>("input[type=range]")?.value).toBe("4");
   expect(line("Kick drop").getAttribute("aria-valuenow")).toBe("18"); // 22 stored, minus the sensitivity 9 shift
@@ -428,9 +397,7 @@ it("reset_to_defaults_is_one_call", async () => {
 
 it("reset_keeps_settings_changed_elsewhere_since_mount", async () => {
   await mount();
-  vi.mocked(api.getSettings).mockResolvedValue(
-    settings({ lightsOn: false, brightnessPct: 30, helpTooltips: false }),
-  );
+  h.fake.state.settings = settings({ lightsOn: false, brightnessPct: 30, helpTooltips: false });
   const reset = [...root.querySelectorAll("button")].find(
     (b) => b.textContent === "Reset to defaults",
   );
@@ -530,7 +497,7 @@ const press = (el: HTMLElement, k: string, shiftKey = false) =>
   });
 
 it("line_arrows_keep_the_tenths", async () => {
-  vi.mocked(api.getSettings).mockResolvedValue(settings({ calmKickDb: 14.3 }));
+  h.fake.state.settings = settings({ calmKickDb: 14.3 });
   await lane();
   await press(line("Kick drop"), "ArrowUp");
   expect(line("Kick drop").getAttribute("aria-valuenow")).toBe("15.3");
@@ -540,7 +507,7 @@ it("line_arrows_keep_the_tenths", async () => {
 });
 
 it("at_zoom_1_a_line_below_the_floor_stays_at_the_edge_and_draggable", async () => {
-  vi.mocked(api.getSettings).mockResolvedValue(settings({ calmKickDb: 20 }));
+  h.fake.state.settings = settings({ calmKickDb: 20 });
   await mount();
   push(beat({ kickDb: -45, kickRefDb: -45 }));
   await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
@@ -567,7 +534,7 @@ it("a_focused_line_that_leaves_the_view_keeps_focus_and_keys", async () => {
 });
 
 it("highs_opens_at_x4_with_both_lines_inside_the_view", async () => {
-  vi.mocked(api.getSettings).mockResolvedValue(settings({ riserDb: 3, calmHighDb: 10 }));
+  h.fake.state.settings = settings({ riserDb: 3, calmHighDb: 10 });
   await lane();
   expect(root.querySelector("[data-lane-row='high']")?.textContent).toContain("×4");
   expect(scale("high").every((n) => n % 2 === 0)).toBe(true);
@@ -576,7 +543,7 @@ it("highs_opens_at_x4_with_both_lines_inside_the_view", async () => {
 });
 
 it("riser_knob_stops_at_2", async () => {
-  vi.mocked(api.getSettings).mockResolvedValue(settings({ riserDb: 2 }));
+  h.fake.state.settings = settings({ riserDb: 2 });
   await lane();
   await press(knob("Highs climb knob"), "ArrowDown");
   expect(knob("Highs climb knob").getAttribute("aria-valuenow")).toBe("2");
@@ -679,7 +646,7 @@ it("the_view_holds_still_while_a_line_is_dragged", async () => {
 });
 
 it("highs_opens_at_the_highest_level_where_both_lines_fit", async () => {
-  vi.mocked(api.getSettings).mockResolvedValue(settings({ riserDb: 7, calmHighDb: 12 }));
+  h.fake.state.settings = settings({ riserDb: 7, calmHighDb: 12 });
   await lane();
   // 19 dB apart: x4 (15 dB) cannot hold both, x2 can.
   expect(root.querySelector("[data-lane-row='high']")?.textContent).toContain("×2");

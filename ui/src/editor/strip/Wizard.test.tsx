@@ -3,21 +3,8 @@ import { act } from "preact/test-utils";
 import { render } from "preact";
 import type { DeviceDto, WizardState } from "../api";
 
-vi.mock("../api", () => ({
-  api: {
-    wizardStart: vi.fn(),
-    wizardChoose: vi.fn(),
-    wizardRetry: vi.fn(),
-    wizardCancel: vi.fn(),
-    wizardState: vi.fn(),
-    stripIdentify: vi.fn(),
-    wizardSave: vi.fn(),
-    onWizard: vi.fn(),
-    // The saved step mounts the shape editor, which loads the library.
-    getLibrary: vi.fn(() => new Promise(() => {})),
-  },
-}));
 import { api } from "../api";
+import { useFake } from "../../fake/vitest";
 import { Wizard } from "./Wizard";
 import { QrCanvas } from "./QrCanvas";
 
@@ -30,7 +17,8 @@ const dev = (id: string, supported = true): DeviceDto => ({
   reason: null,
 });
 
-let push: (s: WizardState) => void = () => {};
+const h = useFake(api);
+
 let root: HTMLElement;
 
 const settle = () => new Promise((r) => setTimeout(r));
@@ -44,7 +32,7 @@ async function mount() {
 
 async function emit(s: WizardState) {
   await act(async () => {
-    push(s);
+    h.fake.emit("wizard", s);
     await settle();
   });
 }
@@ -60,21 +48,6 @@ beforeEach(() => {
   document.body.append(root);
   // jsdom has no canvas; the QR test installs its own recording context.
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-  vi.mocked(api.onWizard).mockImplementation(async (cb) => {
-    push = cb;
-    return () => {};
-  });
-  for (const f of [
-    api.wizardStart,
-    api.wizardChoose,
-    api.wizardRetry,
-    api.wizardCancel,
-    api.stripIdentify,
-    api.wizardSave,
-  ]) {
-    vi.mocked(f).mockResolvedValue();
-  }
-  vi.mocked(api.wizardState).mockResolvedValue({ kind: "idle" });
 });
 
 afterEach(async () => {
@@ -82,7 +55,6 @@ afterEach(async () => {
   await act(async () => render(null, root));
   root.remove();
   vi.restoreAllMocks();
-  vi.clearAllMocks();
 });
 
 it("renders_user_code_step_first", async () => {
@@ -214,7 +186,6 @@ it("identify_step_has_hint", async () => {
 });
 
 it("wizard_segments_editable_detected_value", async () => {
-  vi.mocked(api.wizardSave).mockResolvedValue(undefined);
   await mount();
   await emit({ kind: "identify", device: dev("a"), segments: 10 });
   expect(root.textContent).toContain("Detected 10. How many light up?");
@@ -297,11 +268,7 @@ it("identify_step_has_cancel", async () => {
 });
 
 it("a_remounted_view_restores_the_step_from_rust", async () => {
-  vi.mocked(api.wizardState).mockResolvedValue({
-    kind: "identify",
-    device: dev("a"),
-    segments: 3,
-  });
+  h.fake.state.wizard = { kind: "identify", device: dev("a"), segments: 3 };
   await mount();
   // Listening first, then asking: one more hop than the mount itself.
   await act(async () => {
@@ -312,7 +279,7 @@ it("a_remounted_view_restores_the_step_from_rust", async () => {
 
 it("an_event_that_arrives_first_beats_the_restored_state", async () => {
   let resolve: (s: WizardState) => void = () => {};
-  vi.mocked(api.wizardState).mockReturnValue(new Promise((r) => (resolve = r)));
+  h.fake.on("wizard_state", () => new Promise((r) => (resolve = r)));
   await mount();
   await emit({ kind: "chooseStrip", devices: [dev("a")] });
   await act(async () => {
@@ -324,7 +291,7 @@ it("an_event_that_arrives_first_beats_the_restored_state", async () => {
 
 it("an_idle_event_is_not_overwritten_by_a_stale_restored_state", async () => {
   let resolve: (s: WizardState) => void = () => {};
-  vi.mocked(api.wizardState).mockReturnValue(new Promise((r) => (resolve = r)));
+  h.fake.on("wizard_state", () => new Promise((r) => (resolve = r)));
   await mount();
   await emit({ kind: "idle" });
   await act(async () => {

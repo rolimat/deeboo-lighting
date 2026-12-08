@@ -1,17 +1,14 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { act } from "preact/test-utils";
 import { render } from "preact";
-import type { Settings } from "../../api";
-
-vi.mock("../api", () => ({
-  api: { getSettings: vi.fn(), saveSettings: vi.fn() },
-}));
 import { api } from "../api";
+import { defaultSettings } from "../../fake/defaults";
+import { useFake } from "../../fake/vitest";
 import { HelpProvider, HelpToggle, help } from "./Help";
 
+useFake(api, () => ({ settings: { ...defaultSettings(), helpTooltips: true } }));
+
 async function mount() {
-  vi.mocked(api.getSettings).mockResolvedValue({ helpTooltips: true } as Settings);
-  vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
   const root = document.createElement("div");
   document.body.append(root);
   await act(async () => {
@@ -37,7 +34,6 @@ const tip = () => document.querySelector<HTMLElement>("[role=tooltip]");
 
 afterEach(() => {
   document.body.innerHTML = "";
-  vi.resetAllMocks();
 });
 
 it("hover_shows_the_tooltip_at_once_and_links_it", async () => {

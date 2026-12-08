@@ -76,8 +76,22 @@ describe("ipc", () => {
       .filter(([, src]) => /from\s+["'][^"']*\/fake\//.test(String(src)))
       .map(([path]) => path.replace("./", ""))
       .filter((path) => !path.startsWith("fake/"));
-    // renumber-mock.ts goes away in the next PR.
-    expect(found.sort()).toEqual(["editor/mock.ts", "editor/state/renumber-mock.ts", "mock.ts"]);
+    expect(found.sort()).toEqual(["editor/mock.ts", "mock.ts"]);
+  });
+
+  it("no_test_file_mocks_an_api_module", () => {
+    const sources = import.meta.glob(["./**/*.test.{ts,tsx}", "!./ipc.test.ts"], {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+    expect(Object.keys(sources).length).toBeGreaterThan(10);
+    // vi.mock / vi.doMock of ".../api" or ".../api.ts", any quote, plain or `import(...)` form.
+    const mocksApi = /vi\.(?:do)?[mM]ock\(\s*(?:import\()?\s*["'`][^"'`]*\/api(?:\.ts)?["'`]/;
+    const found = Object.entries(sources)
+      .filter(([, src]) => mocksApi.test(String(src)))
+      .map(([path]) => path.replace("./", ""));
+    expect(found).toEqual([]);
   });
 
   it("the_command_table_is_exactly_the_two_capabilities", () => {

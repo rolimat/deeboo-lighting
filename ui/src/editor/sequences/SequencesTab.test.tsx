@@ -3,20 +3,9 @@ import { act } from "preact/test-utils";
 import { render } from "preact";
 import type { Library, Role, Sequence } from "../api";
 
-vi.mock("../api", () => ({
-  api: {
-    getLibrary: vi.fn(),
-    saveLibrary: vi.fn(),
-    messageCounts: vi.fn(),
-    patternSequence: vi.fn(),
-    previewGenerated: vi.fn(),
-    getFullStatus: vi.fn(async () => ({ bpm: null, playing: false })),
-    onStatus: vi.fn(async () => () => {}),
-  },
-}));
 import { api } from "../api";
+import { useFake } from "../../fake/vitest";
 import { useLibrary } from "../state/library";
-import { renumbering } from "../state/renumber-mock";
 import { SequencesTab, type BarActions } from "./SequencesTab";
 
 const hsv = (h: number) => ({ h, s: 1000, v: 1000 });
@@ -70,6 +59,8 @@ const lib = (): Library => ({
   activePalette: null,
 });
 
+const h = useFake(api, () => ({ library: lib() }));
+
 let root: HTMLElement;
 let store: ReturnType<typeof useLibrary>;
 let actions: BarActions | null = null;
@@ -110,9 +101,6 @@ beforeEach(() => {
   root = document.createElement("div");
   document.body.append(root);
   actions = null;
-  vi.mocked(api.getLibrary).mockResolvedValue(lib());
-  vi.mocked(api.saveLibrary).mockImplementation(async (l) => l);
-  vi.mocked(api.messageCounts).mockImplementation(async (s) => s.steps.map(() => 1));
   vi.mocked(api.patternSequence).mockResolvedValue({
     name: "Long wash",
     moment: "calm",
@@ -127,7 +115,6 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => render(null, root));
   root.remove();
-  vi.clearAllMocks();
 });
 
 it("browser_groups_by_moment_with_icons", async () => {
@@ -465,7 +452,6 @@ it("unchanged_length_is_not_an_edit", async () => {
 });
 
 it("a_duplicate_stays_selected_after_renumbering", async () => {
-  vi.mocked(api.saveLibrary).mockImplementation(renumbering(lib()));
   await mount();
   actions?.onDuplicate?.();
   await tick(600);
@@ -503,7 +489,7 @@ it("fade_switch_is_absent_for_build_up", async () => {
   const l = lib();
   const drift = l.sequences[1]?.[1];
   if (drift) drift.moment = "buildUp";
-  vi.mocked(api.getLibrary).mockResolvedValue(l);
+  h.fake.state.library = l;
   await mount();
   await click(byText("nav button", "Drift"));
   expect(q<HTMLInputElement>("input#seq-name")?.value).toBe("Drift");

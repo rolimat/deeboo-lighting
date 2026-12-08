@@ -1,6 +1,6 @@
 ---
 name: writing-tests
-description: Use when adding a feature or fixing a bug in any language: TDD loop, where each kind of test belongs, naming, simulated time and fixtures for light-core, property tests, Vitest with a mocked api for the UI.
+description: Use when adding a feature or fixing a bug in any language: TDD loop, where each kind of test belongs, naming, simulated time and fixtures for light-core, property tests, Vitest on the shared fake backend for the UI.
 ---
 
 # Writing tests
@@ -18,7 +18,7 @@ Bug fix: first a test that reproduces it.
 | Parsers (DP 61, MIDI, config, cloud responses) | same | `proptest`: never panic, round-trip |
 | Secret handling | the module owning the secret | Assert logs and `Debug` output contain no secret |
 | App glue (settings, DTO, credentials file) | unit tests in the module | pure helpers, temp dirs, check 0600 |
-| UI views | `ui/src/*.test.ts` | Vitest + jsdom, mocked `api` |
+| UI views | `ui/src/*.test.ts` | Vitest + jsdom, `useFake(api)` (shared fake backend); `ipc.test.ts` forbids `vi.mock` of an api module |
 | Audio analysis | `crates/light-core` | Synthetic signals only |
 
 Real MIDI, audio and the strip are never used in automated tests; they are the manual acceptance tests
