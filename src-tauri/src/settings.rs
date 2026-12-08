@@ -63,11 +63,12 @@ pub struct DetectorConfig {
 impl Default for DetectorConfig {
     /// The "Reset to defaults" values.
     fn default() -> Self {
+        let d = DetectorParams::default();
         Self {
             sensitivity: 5,
-            calm_kick_db: 16.0,
-            calm_high_db: 12.0,
-            riser_db: 5.0,
+            calm_kick_db: d.calm_kick_db,
+            calm_high_db: d.calm_high_db,
+            riser_db: d.riser_db,
         }
     }
 }
@@ -78,13 +79,13 @@ impl DetectorConfig {
             return Err("sensitivity must be 1 to 10".into());
         }
         if !CALM_KICK_DB.contains(&self.calm_kick_db) {
-            return Err("kick threshold must be 8 to 30 dB".into());
+            return Err(range_msg("kick", &CALM_KICK_DB));
         }
         if !CALM_HIGH_DB.contains(&self.calm_high_db) {
-            return Err("highs threshold must be 6 to 24 dB".into());
+            return Err(range_msg("highs", &CALM_HIGH_DB));
         }
         if !RISER_DB.contains(&self.riser_db) {
-            return Err("riser threshold must be 2 to 15 dB".into());
+            return Err(range_msg("riser", &RISER_DB));
         }
         Ok(())
     }
@@ -129,8 +130,14 @@ pub const CALM_KICK_DB: RangeInclusive<f32> = 8.0..=30.0;
 pub const CALM_HIGH_DB: RangeInclusive<f32> = 6.0..=24.0;
 pub const RISER_DB: RangeInclusive<f32> = 2.0..=15.0;
 
+/// "<what> threshold must be <lo> to <hi> dB", from the range constant (whole dB).
+fn range_msg(what: &str, r: &RangeInclusive<f32>) -> String {
+    format!("{what} threshold must be {} to {} dB", r.start(), r.end())
+}
+
 impl Default for Settings {
     fn default() -> Self {
+        let d = DetectorParams::default();
         Settings {
             midi_source: None,
             audio_input: None,
@@ -139,9 +146,9 @@ impl Default for Settings {
             brightness_pct: 100,
             lead_ms: 100,
             lights_on: true,
-            calm_kick_db: 16.0,
-            calm_high_db: 12.0,
-            riser_db: 5.0,
+            calm_kick_db: d.calm_kick_db,
+            calm_high_db: d.calm_high_db,
+            riser_db: d.riser_db,
             help_tooltips: true,
             show_in_dock: ShowInDock::Editor,
             detector_by_input: BTreeMap::new(),
@@ -671,6 +678,37 @@ mod tests {
             many.detector_by_input.insert(format!("in{i}"), ok);
         }
         assert!(many.validate().is_err());
+    }
+
+    #[test]
+    fn the_reset_defaults_are_the_detector_defaults() {
+        let d = DetectorParams::default();
+        let want = (d.calm_kick_db, d.calm_high_db, d.riser_db);
+        let c = DetectorConfig::default();
+        assert_eq!((c.calm_kick_db, c.calm_high_db, c.riser_db), want);
+        let s = Settings::default();
+        assert_eq!((s.calm_kick_db, s.calm_high_db, s.riser_db), want);
+    }
+
+    #[test]
+    fn the_threshold_range_messages_are_pinned() {
+        let bad = |f: fn(&mut DetectorConfig)| {
+            let mut c = DetectorConfig::default();
+            f(&mut c);
+            c.validate().unwrap_err()
+        };
+        assert_eq!(
+            bad(|c| c.calm_kick_db = 99.0),
+            "kick threshold must be 8 to 30 dB"
+        );
+        assert_eq!(
+            bad(|c| c.calm_high_db = 99.0),
+            "highs threshold must be 6 to 24 dB"
+        );
+        assert_eq!(
+            bad(|c| c.riser_db = 99.0),
+            "riser threshold must be 2 to 15 dB"
+        );
     }
 
     #[test]
