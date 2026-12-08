@@ -155,3 +155,174 @@ fn moment_dto_is_the_same_wire_type_as_moment() {
     let cfg = Config::new();
     assert_eq!(MomentDto::decl(&cfg), Moment::decl(&cfg));
 }
+
+const BEHAVIOUR_FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../ui/src/fake/behaviour-fixture.json"
+);
+
+/// A small valid library: two palettes, the Auto set, one Rhythm sequence, a two-piece strip.
+fn fixture_library() -> Library {
+    let mut lib = Library::builtin(2);
+    lib.palettes.truncate(2);
+    lib.sets[0].palettes = vec![1, 2];
+    lib.sequences = vec![(
+        1,
+        light_core::patterns::build(for_moment(Moment::Rhythm)[0], 2),
+    )];
+    lib
+}
+
+/// What the real `AppState::save_library` returns for `sent` over a state that holds `stored`.
+fn library_case(name: &str, stored: &Library, sent: &Library) -> serde_json::Value {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.json");
+    crate::library_store::save(&path, stored).unwrap();
+    let state = crate::commands::AppState::default();
+    state.init_library(path, 2);
+    let saved = state.save_library(sent.clone()).unwrap();
+    serde_json::json!({ "name": name, "stored": stored, "sent": sent, "saved": saved })
+}
+
+/// What the real `AppState::save_settings` returns for `sent` over a state that holds `stored`.
+fn settings_case(name: &str, stored: &Settings, sent: &Settings) -> serde_json::Value {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    crate::settings::save(&path, stored).unwrap();
+    let state = crate::commands::AppState::default();
+    state.init_settings(path);
+    let saved = state.save_settings(sent.clone()).unwrap();
+    serde_json::json!({ "name": name, "stored": stored, "sent": sent, "saved": saved })
+}
+
+fn library_cases() -> [serde_json::Value; 5] {
+    let base = fixture_library();
+    let with_set = |id: u32, palette: u32, seq: u32| {
+        let mut lib = base.clone();
+        let mut pal = lib.palettes[0].1.clone();
+        pal.name = "New palette".into();
+        lib.palettes.push((palette, pal));
+        let mut seq_copy = lib.sequences[0].1.clone();
+        seq_copy.name = "New sequence".into();
+        lib.sequences.push((seq, seq_copy));
+        let mut set = lib.sets[0].clone();
+        set.id = id;
+        set.name = "New set".into();
+        set.palettes = vec![palette];
+        set.rhythm.sequences = vec![SeqRef::Id(seq)];
+        lib.sets.push(set);
+        lib
+    };
+    let mut renamed = base.clone();
+    renamed.sets[0].name = "Renamed".into();
+    renamed.palettes[1].1.name = "Also renamed".into();
+    let mut two_sets = with_set(2, 3, 2);
+    two_sets.active_set = 2;
+    two_sets.active_palette = Some(3);
+    let mut moved = two_sets.clone();
+    moved.active_set = 1;
+    moved.active_palette = None;
+    moved.sets[1].name = "Edited".into();
+    let mut live_removed = two_sets.clone();
+    live_removed.sets.pop();
+    let mut provisional_live = with_set(1_000_000, 1_000_001, 1_000_002);
+    provisional_live.active_set = 1_000_000;
+    provisional_live.active_palette = Some(1_000_001);
+    [
+        library_case(
+            "new_set_and_palette_get_the_next_ids",
+            &base,
+            &with_set(1_000_000, 1_000_001, 1_000_002),
+        ),
+        library_case("known_ids_are_untouched", &base, &renamed),
+        library_case(
+            "the_live_selection_is_not_the_editors_to_move",
+            &two_sets,
+            &moved,
+        ),
+        library_case(
+            "the_live_set_deleted_falls_back_to_the_first_and_drops_the_pin",
+            &two_sets,
+            &live_removed,
+        ),
+        library_case(
+            "the_editors_provisional_live_ids_do_not_become_the_live_selection",
+            &base,
+            &provisional_live,
+        ),
+    ]
+}
+
+fn settings_cases() -> [serde_json::Value; 4] {
+    let sys = Settings {
+        sensitivity: 7,
+        calm_kick_db: 20.5,
+        calm_high_db: 10.5,
+        riser_db: 8.5,
+        ..Settings::default()
+    };
+    let mic = Settings {
+        audio_input: Some("Mic".into()),
+        sensitivity: 3,
+        calm_kick_db: 12.5,
+        calm_high_db: 15.5,
+        riser_db: 3.5,
+        ..Settings::default()
+    };
+    let remembered = |key: &str, of: &Settings| {
+        std::collections::BTreeMap::from([(key.to_string(), of.detector())])
+    };
+    let mic_with_sys_remembered = Settings {
+        detector_by_input: remembered("", &sys),
+        ..mic.clone()
+    };
+    [
+        settings_case(
+            "same_input_keeps_the_values",
+            &mic,
+            &Settings {
+                sensitivity: 9,
+                brightness_pct: 50,
+                ..mic.clone()
+            },
+        ),
+        settings_case(
+            "a_new_input_gets_the_defaults_and_the_old_one_is_remembered",
+            &sys,
+            &Settings {
+                audio_input: Some("Mic".into()),
+                ..sys.clone()
+            },
+        ),
+        settings_case(
+            "going_back_restores_the_remembered_values",
+            &mic_with_sys_remembered,
+            &Settings {
+                audio_input: None,
+                ..mic_with_sys_remembered.clone()
+            },
+        ),
+        settings_case(
+            "the_uis_map_is_ignored",
+            &mic_with_sys_remembered,
+            &Settings {
+                detector_by_input: remembered("Other", &mic),
+                ..mic_with_sys_remembered.clone()
+            },
+        ),
+    ]
+}
+
+fn behaviour_fixture() -> String {
+    let mut text = serde_json::to_string_pretty(
+        &serde_json::json!({ "saveLibrary": library_cases(), "saveSettings": settings_cases() }),
+    )
+    .expect("serialize behaviour fixture");
+    text.push('\n');
+    text
+}
+
+#[test]
+fn behaviour_fixture_matches_the_commands() {
+    check_or_update(BEHAVIOUR_FIXTURE, &behaviour_fixture());
+}
