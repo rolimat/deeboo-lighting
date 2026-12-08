@@ -7,7 +7,7 @@ import type { DetectorEvent } from "../api";
 import { api } from "../api";
 import { backend } from "../../ipc";
 import { defaultSettings, defaultStatus } from "../../fake/defaults";
-import { useFake } from "../../fake/vitest";
+import { settle, useFake } from "../../fake/vitest";
 import { DetectionTab } from "./DetectionTab";
 
 const settings = (over: Partial<Settings> = {}): Settings => ({
@@ -68,8 +68,7 @@ const mount = async (st: Status = status(), goSetup = vi.fn()) => {
     render(<DetectionTab onGoSetup={goSetup} />, root);
     await vi.advanceTimersByTimeAsync(0);
   });
-  // the real facade over the fake takes a few more promise hops than a canned mock did
-  await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+  await settle();
   return goSetup;
 };
 const line = (name: string) => {

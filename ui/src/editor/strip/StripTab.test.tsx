@@ -4,7 +4,7 @@ import { render } from "preact";
 import type { Library, Piece } from "../api";
 
 import { api } from "../api";
-import { useFake } from "../../fake/vitest";
+import { settle as flush, useFake } from "../../fake/vitest";
 import { useLibrary } from "../state/library";
 import { StripTab } from "./StripTab";
 import { Guide } from "./Guide";
@@ -48,8 +48,7 @@ async function mount(n = 3, wired = n, reported = 10) {
     render(<Harness wired={wired} reported={reported} />, root);
     await settle();
   });
-  // the real facade over the fake takes a few more promise hops than a canned mock did
-  await act(async () => void (await settle()));
+  await flush();
 }
 const pieces = () => store.lib?.shape.pieces ?? [];
 const q = <T extends Element>(sel: string): T => {

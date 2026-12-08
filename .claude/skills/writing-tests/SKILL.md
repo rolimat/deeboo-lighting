@@ -1,6 +1,6 @@
 ---
 name: writing-tests
-description: Use when adding a feature or fixing a bug in any language: TDD loop, where each kind of test belongs, naming, simulated time and fixtures for light-core, property tests, Vitest with a mocked api for the UI.
+description: Use when adding a feature or fixing a bug in any language: TDD loop, where each kind of test belongs, naming, simulated time and fixtures for light-core, property tests, Vitest on the shared fake backend for the UI.
 ---
 
 # Writing tests

@@ -2,9 +2,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
 import { render } from "preact";
 
-import { api } from "../api";
+import { api, type Status } from "../api";
 import { defaultSettings, defaultStatus } from "../../fake/defaults";
-import { useFake } from "../../fake/vitest";
+import { settle, useFake } from "../../fake/vitest";
 import { TopBar } from "./TopBar";
 import { HelpProvider } from "./Help";
 
@@ -12,18 +12,22 @@ const settings = defaultSettings();
 const h = useFake(api);
 const save = { state: "saved" as const };
 
+let roots: HTMLElement[] = [];
 async function mount(ui: preact.ComponentChild) {
   const root = document.createElement("div");
+  roots.push(root);
   document.body.append(root);
   await act(async () => {
     render(<HelpProvider>{ui}</HelpProvider>, root);
     await new Promise((r) => setTimeout(r));
   });
-  // the real facade over the fake takes a few more promise hops than a canned mock did
-  await act(async () => void (await new Promise((r) => setTimeout(r))));
+  await settle();
   return root;
 }
-afterEach(() => {
+// Registered after useFake's, so it runs first: no late call from a leftover component reaches the next fake.
+afterEach(async () => {
+  await act(async () => roots.forEach((r) => render(null, r)));
+  roots = [];
   document.body.innerHTML = "";
 });
 
@@ -97,33 +101,53 @@ it("save_error_is_shown_in_red", async () => {
   expect(el?.className).toContain("text-red");
 });
 
-it("live_readout_formats_status", async () => {
-  h.fake.state.status = {
+/** Delivers a status the way Rust does: pushed over the `status` event, after the mount's own read. */
+const push = (s: Status) => act(async () => h.fake.emit("status", s));
+
+it("a_pushed_status_beats_a_late_first_read", async () => {
+  let resolveRead: (s: Status) => void = () => {};
+  h.fake.on("get_status", () => new Promise<Status>((r) => (resolveRead = r)));
+  const root = await mount(bar());
+  await push({
     ...defaultStatus(),
     bpm: 122,
     playing: true,
     beatInBar: 2,
     barInPhrase: 3,
-    phraseBars: 8,
     moment: "rhythm",
-  };
+  });
+  await act(async () => resolveRead(defaultStatus())); // the stale read: no clock
+  await settle(); // let it travel back through the fake
+  expect(root.querySelector("[aria-label='Live']")?.textContent).toBe(
+    "● 122.0 BPM · beat 2 · phrase: bar 3 of 8 · Rhythm",
+  );
+});
+
+it("live_readout_formats_status", async () => {
   const root = await mount(bar());
+  await push({
+    ...defaultStatus(),
+    bpm: 122,
+    playing: true,
+    beatInBar: 2,
+    barInPhrase: 3,
+    moment: "rhythm",
+  });
   expect(root.querySelector("[aria-label='Live']")?.textContent).toBe(
     "● 122.0 BPM · beat 2 · phrase: bar 3 of 8 · Rhythm",
   );
 });
 
 it("live_readout_never_truncates_the_moment", async () => {
-  h.fake.state.status = {
+  const root = await mount(bar());
+  await push({
     ...defaultStatus(),
     bpm: 122,
     playing: true,
     beatInBar: 2,
     barInPhrase: 3,
-    phraseBars: 8,
     moment: "calm",
-  };
-  const root = await mount(bar());
+  });
   const live = root.querySelector("[aria-label='Live']");
   const moment = live?.querySelector("[data-moment]");
   expect(moment?.textContent).toBe("Calm");
@@ -153,7 +177,8 @@ it("top_bar_is_a_single_row_of_bordered_icon_buttons", async () => {
 });
 
 it("live_readout_has_a_teal_dot_and_a_bold_moment", async () => {
-  h.fake.state.status = {
+  const root = await mount(bar());
+  await push({
     ...defaultStatus(),
     bpm: 90,
     playing: true,
@@ -161,8 +186,7 @@ it("live_readout_has_a_teal_dot_and_a_bold_moment", async () => {
     barInPhrase: 1,
     phraseBars: 4,
     moment: "calm",
-  };
-  const root = await mount(bar());
+  });
   const live = root.querySelector("[aria-label='Live']");
   expect(live?.classList.contains("text-accent")).toBe(false);
   expect(live?.querySelector(".text-accent")?.textContent).toBe("●");

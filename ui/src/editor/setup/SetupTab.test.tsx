@@ -4,7 +4,7 @@ import { render } from "preact";
 import type { Settings, Status } from "../../api";
 import { api } from "../api";
 import { defaultSettings, defaultStatus } from "../../fake/defaults";
-import { useFake } from "../../fake/vitest";
+import { settle, useFake } from "../../fake/vitest";
 import { SetupTab } from "./SetupTab";
 
 const settings = (over: Partial<Settings> = {}): Settings => ({ ...defaultSettings(), ...over });
@@ -24,7 +24,6 @@ const status = (over: Partial<Status> = {}): Status => ({
 const h = useFake(api, () => ({ midiSources: ["Clock A"], audioInputs: ["Mic B"] }));
 
 let root: HTMLElement;
-const settle = () => act(async () => void (await new Promise((r) => setTimeout(r))));
 const mount = async (st: Status = status(), s: Settings = settings()) => {
   h.fake.state.status = st;
   h.fake.state.settings = s;
@@ -32,7 +31,6 @@ const mount = async (st: Status = status(), s: Settings = settings()) => {
     render(<SetupTab />, root);
     await new Promise((r) => setTimeout(r));
   });
-  // the real facade over the fake takes a few more promise hops than a canned mock did
   await settle();
 };
 const q = <T extends HTMLElement>(sel: string) => {

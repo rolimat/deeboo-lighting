@@ -4,7 +4,7 @@ import { render } from "preact";
 import { api, type Library, type Section } from "./api";
 import { App } from "./App";
 import { defaultStatus } from "../fake/defaults";
-import { useFake } from "../fake/vitest";
+import { settle, useFake } from "../fake/vitest";
 
 const h = useFake(api);
 
@@ -12,16 +12,20 @@ const strip = (s: ReturnType<typeof defaultStatus>["strip"]) => {
   h.fake.state.status = { ...defaultStatus(), strip: s };
 };
 
+let roots: HTMLElement[] = [];
 async function mount(root: HTMLElement) {
+  roots.push(root);
   await act(async () => {
     render(<App />, root);
     await new Promise((r) => setTimeout(r));
   });
-  // the real facade over the fake takes a few more promise hops than a canned mock did
-  await act(async () => void (await new Promise((r) => setTimeout(r))));
+  await settle();
 }
 
-afterEach(() => {
+// Registered after useFake's, so it runs first: no late call from a leftover App reaches the next fake.
+afterEach(async () => {
+  await act(async () => roots.forEach((r) => render(null, r)));
+  roots = [];
   history.replaceState(null, "", "/");
 });
 

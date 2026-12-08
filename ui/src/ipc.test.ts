@@ -85,8 +85,11 @@ describe("ipc", () => {
       import: "default",
       eager: true,
     });
+    expect(Object.keys(sources).length).toBeGreaterThan(10);
+    // vi.mock / vi.doMock of ".../api" or ".../api.ts", any quote, plain or `import(...)` form.
+    const mocksApi = /vi\.(?:do)?[mM]ock\(\s*(?:import\()?\s*["'`][^"'`]*\/api(?:\.ts)?["'`]/;
     const found = Object.entries(sources)
-      .filter(([, src]) => /vi\.mock\(\s*"(\.\.?\/)+api"/.test(String(src)))
+      .filter(([, src]) => mocksApi.test(String(src)))
       .map(([path]) => path.replace("./", ""));
     expect(found).toEqual([]);
   });

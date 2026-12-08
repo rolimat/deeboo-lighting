@@ -1,3 +1,4 @@
+import { act } from "preact/test-utils";
 import { afterEach, beforeEach, vi, type MockInstance } from "vitest";
 
 import { backend, type Backend } from "../ipc";
@@ -25,9 +26,11 @@ export function useFake<A extends object>(
     backend.listen = fake.listen.bind(fake);
     backend.resizeWindow = fake.resizeWindow.bind(fake);
     const loose = api as Record<string, unknown>;
-    spies = Object.keys(loose)
-      .filter((k) => typeof loose[k] === "function")
-      .map((k) => vi.spyOn(loose as Record<string, () => unknown>, k));
+    spies = [];
+    // Pushed one by one: a spyOn that throws part-way leaves the earlier spies restorable.
+    for (const k of Object.keys(loose))
+      if (typeof loose[k] === "function")
+        spies.push(vi.spyOn(loose as Record<string, () => unknown>, k));
   });
   afterEach(() => {
     spies.forEach((s) => s.mockRestore());
@@ -42,4 +45,16 @@ export function useFake<A extends object>(
       return current;
     },
   };
+}
+
+/**
+ * Waits for what a mount fetches through the facade over the fake. Preact's `act` flushes effects when its
+ * callback ends, so the fetches only start after the first wait of a `render` inside `act`; this is the next
+ * wait: one macrotask, which drains every promise hop (the fake has no timers). Under fake timers it advances by 0.
+ */
+export async function settle(): Promise<void> {
+  await act(async () => {
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+    else await new Promise((r) => setTimeout(r));
+  });
 }
