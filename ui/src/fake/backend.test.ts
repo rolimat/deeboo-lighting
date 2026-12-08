@@ -54,6 +54,7 @@ describe("fake backend", () => {
     const f = createFakeBackend();
     await f.invoke("ui_command", { cmd: { kind: "lights", on: false } });
     expect(f.state.status.lightsOn).toBe(false);
+    expect((await f.invoke("get_settings", {})).lightsOn).toBe(false);
     await f.invoke("ui_command", { cmd: { kind: "force", moment: "buildUp" } });
     expect(f.state.status).toMatchObject({ moment: "buildUp", auto: false });
     await f.invoke("ui_command", { cmd: { kind: "auto" } });
@@ -129,5 +130,26 @@ describe("fake backend", () => {
     expect(f.marker).toBe(FAKE_MARKER);
     expect(COMMAND_NAMES).toContain("get_status");
     await expect(f.resizeWindow(100)).resolves.toBeUndefined();
+  });
+
+  it("mutating_a_sent_object_afterwards_does_not_change_the_fake", async () => {
+    const f = createFakeBackend();
+    const settings = { ...defaultSettings(), brightnessPct: 42 };
+    await f.invoke("save_settings", { settings });
+    settings.brightnessPct = 1;
+    expect((await f.invoke("get_settings", {})).brightnessPct).toBe(42);
+    const library = structuredClone(f.state.library);
+    await f.invoke("save_library", { library });
+    await f.invoke("set_wired_segments", { n: 2 });
+    expect(library.shape.pieces).toHaveLength(8);
+  });
+
+  it("emit_delivers_a_copy_of_the_payload", async () => {
+    const f = createFakeBackend();
+    const got: string[][] = [];
+    await f.listen("midi-sources", (l) => got.push(l));
+    const sent = ["a"];
+    f.emit("midi-sources", sent);
+    expect(got[0]).not.toBe(sent);
   });
 });

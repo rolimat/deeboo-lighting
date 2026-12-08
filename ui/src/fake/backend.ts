@@ -123,7 +123,7 @@ const table: { [K in keyof Commands]: Handler<K> } = {
   list_midi_sources: (_, s) => s.midiSources,
   list_audio_inputs: (_, s) => s.audioInputs,
   ui_command: ({ cmd }, s) => {
-    if (cmd.kind === "lights") s.status.lightsOn = cmd.on;
+    if (cmd.kind === "lights") [s.status.lightsOn, s.settings.lightsOn] = [cmd.on, cmd.on];
     else if (cmd.kind === "force") [s.status.moment, s.status.auto] = [cmd.moment, false];
     else s.status.auto = true;
   },
@@ -141,7 +141,7 @@ const table: { [K in keyof Commands]: Handler<K> } = {
     const pieces = s.library.shape.pieces;
     pieces.length = Math.min(pieces.length, n);
     while (pieces.length < n) {
-      // Continues the row after the last piece, like Rust's with_wired (which also clamps to the grid).
+      // Approximation of Rust's with_wired: continues the row after the last piece, but with rounded directions, no upper clamp and no range error.
       const last: Piece = pieces.at(-1) ?? { x: 0, y: 0, angle: 0, len: 1 };
       const rad = (last.angle * Math.PI) / 180;
       const step = Math.max(1, last.len);
@@ -175,7 +175,7 @@ export function createFakeBackend(seed: Partial<FakeState> = {}): FakeBackend {
     audioInputs: defaultAudioInputs(),
     ...seed,
   });
-  const overrides = new Map<string, (args: never, state: FakeState) => unknown>();
+  const overrides: { [K in keyof Commands]?: Handler<K> } = {};
   const log = new Map<string, unknown[]>();
   const listeners = new Map<string, Set<(p: never) => void>>();
 
@@ -187,8 +187,9 @@ export function createFakeBackend(seed: Partial<FakeState> = {}): FakeBackend {
       // The User Code is a secret: it is never stored, so no test output or snapshot can show it.
       const kept = cmd === "wizard_start" ? { userCode: "" } : structuredClone(args);
       log.set(cmd, [...(log.get(cmd) ?? []), kept]);
-      const handler: (a: never, st: FakeState) => unknown = overrides.get(cmd) ?? table[cmd];
-      return structuredClone(await handler(args as never, state)) as Commands[typeof cmd]["result"];
+      const handler: Handler<typeof cmd> = overrides[cmd] ?? table[cmd];
+      // The handler gets its own copy: a caller mutating `args` later must not reach `state`.
+      return structuredClone(await handler(structuredClone(args), state));
     },
     listen(event, cb) {
       const set = listeners.get(event) ?? new Set();
@@ -199,10 +200,11 @@ export function createFakeBackend(seed: Partial<FakeState> = {}): FakeBackend {
     resizeWindow: () => Promise.resolve(),
     calls: (cmd) => (log.get(cmd) ?? []) as never,
     on(cmd, handler) {
-      overrides.set(cmd, handler);
+      // The one cast: TS cannot correlate a generic K across the mapped type when writing.
+      (overrides as Record<string, unknown>)[cmd] = handler;
     },
     emit(event, payload) {
-      for (const cb of [...(listeners.get(event) ?? [])]) cb(payload as never);
+      for (const cb of [...(listeners.get(event) ?? [])]) cb(structuredClone(payload) as never);
     },
   };
 }
