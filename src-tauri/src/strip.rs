@@ -1486,6 +1486,29 @@ mod tests {
         assert_eq!(ms, [0, 125, 250]);
     }
 
+    #[test]
+    fn a_late_wake_does_not_push_the_next_slot() {
+        let sp = Spaced::new(Recorder(Mutex::default()));
+        let t0 = paused(async {
+            let t0 = tokio::time::Instant::now();
+            sp.paint(10, &bucket()).await.unwrap();
+            // The clock jumps past the slot while the paint sleeps: a timer that woke late.
+            let cmd = bucket();
+            let (r, ()) = tokio::join!(
+                sp.paint(10, &cmd),
+                tokio::time::advance(Duration::from_millis(132))
+            );
+            r.unwrap();
+            sp.paint(10, &bucket()).await.unwrap();
+            t0
+        });
+        let ms: Vec<_> = at(&sp.inner)
+            .iter()
+            .map(|t| (*t - t0).as_millis())
+            .collect();
+        assert_eq!(ms, [0, 132, 250]);
+    }
+
     struct Timed(Arc<Recorder>);
 
     impl Painter for Timed {
