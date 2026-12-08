@@ -10,8 +10,7 @@ import type {
   WizardState,
 } from "../wire";
 
-// Seed data of the fake backend. TEMPORARY DUPLICATION: library and settings are copied from
-// editor/mock.ts, which keeps its own copy until the mock-migration task deletes it.
+// Seed data of the fake backend: neutral and valid. Settings equal Rust's `Settings::default()`.
 
 const hsv = (h: number, s = 1000, v = 1000): Hsv => ({ h, s, v });
 const SEGS = 8;
@@ -126,11 +125,11 @@ export const defaultSettings = (): Settings => ({
   phraseBars: 8,
   sensitivity: 5,
   brightnessPct: 100,
-  leadMs: 120,
+  leadMs: 100,
   lightsOn: true,
-  calmKickDb: 15,
+  calmKickDb: 16,
   calmHighDb: 12,
-  riserDb: 6,
+  riserDb: 5,
   helpTooltips: true,
   showInDock: "editor",
   detectorByInput: {},
