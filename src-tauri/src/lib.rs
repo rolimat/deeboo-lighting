@@ -18,6 +18,8 @@ mod strip;
 mod strip_store;
 mod tray;
 
+#[cfg(test)]
+mod wire;
 mod wizard;
 
 /// Env-driven logger; the network stacks stay at `warn` even with `RUST_LOG=trace`, so
