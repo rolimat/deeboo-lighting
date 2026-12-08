@@ -184,6 +184,7 @@ const table: { [K in keyof Commands]: Handler<K> } = {
     return reselect(s);
   },
   set_live_set: ({ id }, s) => {
+    if (!s.library.sets.some((x) => x.id === id)) throw "No such set.";
     s.library.activeSet = id;
     return reselect(s);
   },
@@ -215,7 +216,7 @@ const table: { [K in keyof Commands]: Handler<K> } = {
     const pieces = s.library.shape.pieces;
     pieces.length = Math.min(pieces.length, n);
     while (pieces.length < n) {
-      // Approximation of Rust's with_wired: continues the row after the last piece, but with rounded directions, no upper clamp and no range error.
+      // Approximation of Rust's with_wired (only the piece geometry; the sequences are resized exactly below): continues the row after the last piece, but with rounded directions, no upper clamp and no range error.
       const last: Piece = pieces.at(-1) ?? { x: 0, y: 0, angle: 0, len: 1 };
       const rad = (last.angle * Math.PI) / 180;
       const step = Math.max(1, last.len);
@@ -225,6 +226,12 @@ const table: { [K in keyof Commands]: Handler<K> } = {
         y: Math.max(0, last.y + Math.round(Math.sin(rad)) * step),
       });
     }
+    // Rust's `resize_segments` (via `save_into`): every step has exactly n roles, padded with "off".
+    for (const [, seq] of s.library.sequences)
+      for (const st of seq.steps) {
+        st.roles.length = Math.min(st.roles.length, n);
+        while (st.roles.length < n) st.roles.push("off");
+      }
     return s.library;
   },
   message_counts: ({ sequence }) => sequence.steps.map(() => 1),

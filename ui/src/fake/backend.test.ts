@@ -51,6 +51,13 @@ describe("fake backend", () => {
     expect(f.state.library.activeSet).toBe(2);
   });
 
+  it("set_live_set_rejects_an_unknown_set", async () => {
+    const f = createFakeBackend();
+    const before = f.state.library.activeSet;
+    await expect(f.invoke("set_live_set", { id: 999 })).rejects.toBe("No such set.");
+    expect(f.state.library.activeSet).toBe(before);
+  });
+
   it("ui_command_lights_off_shows_in_status", async () => {
     const f = createFakeBackend();
     await f.invoke("ui_command", { cmd: { kind: "lights", on: false } });
@@ -80,6 +87,18 @@ describe("fake backend", () => {
     expect(big.shape.pieces).toHaveLength(7);
     expect(big.shape.pieces.slice(0, 5)).toEqual(before.slice(0, 5));
     expect(f.state.library).toEqual(big);
+  });
+
+  it("set_wired_segments_resizes_every_steps_roles", async () => {
+    const f = createFakeBackend();
+    for (const n of [3, 12]) {
+      const lib = await f.invoke("set_wired_segments", { n });
+      const steps = lib.sequences.flatMap(([, s]) => s.steps);
+      expect(steps.length).toBeGreaterThan(0);
+      for (const st of steps) expect(st.roles).toHaveLength(n);
+    }
+    const last = (await f.invoke("set_wired_segments", { n: 12 })).sequences[0]?.[1].steps[0];
+    expect(last?.roles.slice(3)).toEqual(Array(9).fill("off"));
   });
 
   it("the_call_log_never_holds_the_user_code", async () => {

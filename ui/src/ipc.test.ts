@@ -66,6 +66,20 @@ describe("ipc", () => {
     expect(found).toEqual(["ipc.ts"]);
   });
 
+  it("only_the_dev_mocks_import_the_fake", () => {
+    const sources = import.meta.glob(["./**/*.{ts,tsx}", "!./**/*.test.{ts,tsx}"], {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+    const found = Object.entries(sources)
+      .filter(([, src]) => /from\s+["'][^"']*\/fake\//.test(String(src)))
+      .map(([path]) => path.replace("./", ""))
+      .filter((path) => !path.startsWith("fake/"));
+    // renumber-mock.ts goes away in the next PR.
+    expect(found.sort()).toEqual(["editor/mock.ts", "editor/state/renumber-mock.ts", "mock.ts"]);
+  });
+
   it("the_command_table_is_exactly_the_two_capabilities", () => {
     expect([...COMMAND_NAMES].sort()).toEqual(
       [...new Set([...allowed("popover.json"), ...allowed("editor.json")])].sort(),
