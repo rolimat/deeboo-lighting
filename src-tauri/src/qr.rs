@@ -9,6 +9,7 @@ use std::fmt;
 /// Row-major dark/light modules of a square QR code.
 #[derive(Serialize, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct QrMatrix {
     pub size: u16,
     pub modules: Vec<bool>,

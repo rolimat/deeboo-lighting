@@ -9,7 +9,17 @@ use crate::commands::{
 use crate::editor_window::Section;
 use crate::settings::{DetectorConfig, Settings, ShowInDock};
 use light_core::detect::Moment;
+use light_core::detect::{Cause, Progress};
+use light_core::library::{
+    Interval, Library, MomentSet, Order, PaletteChange, Piece, SeqRef, Set, Shape,
+};
+use light_core::model::{Palette, Role, Sequence, Step, StepLen};
 use light_core::paint::Hsv;
+use light_core::patterns::{BUILDUP, CALM, Pattern, RHYTHM};
+
+use crate::qr::QrMatrix;
+use crate::runtime::DetectorEvent;
+use crate::wizard::state::{DeviceDto, Step as WizardStep, WizardState};
 
 const WIRE_TS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ui/src/wire.ts");
 
@@ -36,9 +46,53 @@ pub fn wire_ts() -> String {
         DetectorConfig::decl(&cfg),
         Settings::decl(&cfg),
         Section::decl(&cfg),
+        QrMatrix::decl(&cfg),
+        WizardStep::decl(&cfg),
+        DeviceDto::decl(&cfg),
+        WizardState::decl(&cfg),
+        DetectorEvent::decl(&cfg),
+        Cause::decl(&cfg),
+        Progress::decl(&cfg),
+        Pattern::decl(&cfg),
+        Role::decl(&cfg),
+        Palette::decl(&cfg),
+        StepLen::decl(&cfg),
+        Step::decl(&cfg),
+        Sequence::decl(&cfg),
+        Piece::decl(&cfg),
+        Shape::decl(&cfg),
+        Order::decl(&cfg),
+        Interval::decl(&cfg),
+        SeqRef::decl(&cfg),
+        PaletteChange::decl(&cfg),
+        MomentSet::decl(&cfg),
+        Set::decl(&cfg),
+        Library::decl(&cfg),
     ];
     let body: Vec<String> = decls.iter().map(|d| format!("export {d}")).collect();
-    format!("{HEADER}\n{}\n", body.join("\n\n"))
+    format!("{HEADER}\n{}\n\n{}\n", body.join("\n\n"), patterns_ts())
+}
+
+/// The 33 patterns by moment, in declaration order, with their UI labels. Names come from serde.
+fn patterns_ts() -> String {
+    fn json<T: serde::Serialize>(v: &T) -> String {
+        serde_json::to_string(v).unwrap_or_default()
+    }
+    let all = || RHYTHM.into_iter().chain(CALM).chain(BUILDUP);
+    let groups: Vec<String> = [Moment::Rhythm, Moment::Calm, Moment::BuildUp]
+        .into_iter()
+        .map(|m| {
+            let items: Vec<String> = all()
+                .filter(|p| p.moment() == m)
+                .map(|p| format!("[{}, {}]", json(&p), json(&p.label())))
+                .collect();
+            format!("  {}: [{}],", json(&m).trim_matches('"'), items.join(", "))
+        })
+        .collect();
+    format!(
+        "export const PATTERNS = {{\n{}\n}} as const satisfies Record<MomentName, readonly (readonly [PatternName, string])[]>;",
+        groups.join("\n")
+    )
 }
 
 /// With `UPDATE_FIXTURES=1` writes `text` to `path`; otherwise fails when the file differs.
@@ -56,4 +110,35 @@ pub fn check_or_update(path: &str, text: &str) {
 #[test]
 fn wire_ts_matches_the_rust_types() {
     check_or_update(WIRE_TS, &wire_ts());
+}
+
+#[test]
+fn wire_ts_has_no_bigint() {
+    assert!(!wire_ts().contains("bigint"));
+}
+
+#[test]
+fn wire_ts_names_no_secret() {
+    let t = wire_ts().to_lowercase();
+    for word in [
+        "localkey",
+        "local_key",
+        "token",
+        "secret",
+        "password",
+        "usercode",
+        "user_code",
+    ] {
+        assert!(!t.contains(word), "{word} in wire.ts");
+    }
+}
+
+#[test]
+fn wire_ts_lists_every_pattern_once() {
+    let t = wire_ts();
+    assert_eq!(t.matches("\"crossPairs\", \"Cross pairs\"").count(), 1);
+    assert_eq!(
+        t.matches("\"fourPartChase\", \"Four-part chase\"").count(),
+        1
+    );
 }

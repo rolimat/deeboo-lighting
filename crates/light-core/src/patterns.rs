@@ -11,6 +11,8 @@ use crate::parts::{Parts, parts};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "PatternName"))]
 pub enum Pattern {
     // Rhythm
     CrossPairs,
@@ -57,7 +59,7 @@ pub enum Pattern {
 
 use Pattern::*;
 
-const RHYTHM: [Pattern; 15] = [
+pub const RHYTHM: [Pattern; 15] = [
     CrossPairs,
     ColourAndDark,
     WhiteBackbeat,
@@ -74,7 +76,7 @@ const RHYTHM: [Pattern; 15] = [
     CrossPairsWhiteTurnaround,
     EndsCentreAllDark,
 ];
-const CALM: [Pattern; 10] = [
+pub const CALM: [Pattern; 10] = [
     WashAndSoften,
     EndsWhiteThenWash,
     SlowFadeToDark,
@@ -86,7 +88,7 @@ const CALM: [Pattern; 10] = [
     LongWash,
     WhiteEndsSlowly,
 ];
-const BUILDUP: [Pattern; 8] = [
+pub const BUILDUP: [Pattern; 8] = [
     Strobe,
     Converge,
     ColourStrobe,

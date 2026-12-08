@@ -7,6 +7,8 @@ use serde::Serialize;
 /// Wizard step a failure belongs to.
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[cfg_attr(test, ts(rename = "WizardStep"))]
 pub enum Step {
     Login,
     Devices,
@@ -18,6 +20,7 @@ pub enum Step {
 /// A device as listed to the UI. No key, ever.
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct DeviceDto {
     pub id: String,
     pub name: String,
@@ -35,11 +38,13 @@ pub struct DeviceDto {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub enum WizardState {
     #[default]
     Idle,
     WaitingScan {
         qr: QrMatrix,
+        #[cfg_attr(test, ts(type = "number"))]
         expires_at_us: u64,
     },
     ChooseStrip {
@@ -47,11 +52,13 @@ pub enum WizardState {
     },
     Searching {
         device: DeviceDto,
+        #[cfg_attr(test, ts(type = "number"))]
         since_us: u64,
         help: bool,
     },
     Listening {
         device: DeviceDto,
+        #[cfg_attr(test, ts(type = "number"))]
         since_us: u64,
     },
     Identify {
