@@ -117,6 +117,8 @@ pub fn set_param(p: &mut DetectorParams, kv: &str) -> Result<(), String> {
         }
         "approach_rise_db" => p.approach_rise_db = num()?,
         "approach_above_db" => p.approach_above_db = num()?,
+        "calm_kick_db" => p.calm_kick_db = num()?,
+        "calm_high_db" => p.calm_high_db = num()?,
         "riser_db" => p.riser_db = num()?,
         "riser_tol_db" => p.riser_tol_db = num()?,
         "riser_any_three" => p.rules.riser_any_three = flag()?,
