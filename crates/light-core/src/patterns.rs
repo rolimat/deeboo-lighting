@@ -59,7 +59,7 @@ pub enum Pattern {
 
 use Pattern::*;
 
-pub const RHYTHM: [Pattern; 15] = [
+const RHYTHM: [Pattern; 15] = [
     CrossPairs,
     ColourAndDark,
     WhiteBackbeat,
@@ -76,7 +76,7 @@ pub const RHYTHM: [Pattern; 15] = [
     CrossPairsWhiteTurnaround,
     EndsCentreAllDark,
 ];
-pub const CALM: [Pattern; 10] = [
+const CALM: [Pattern; 10] = [
     WashAndSoften,
     EndsWhiteThenWash,
     SlowFadeToDark,
@@ -88,7 +88,7 @@ pub const CALM: [Pattern; 10] = [
     LongWash,
     WhiteEndsSlowly,
 ];
-pub const BUILDUP: [Pattern; 8] = [
+const BUILDUP: [Pattern; 8] = [
     Strobe,
     Converge,
     ColourStrobe,

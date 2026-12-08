@@ -8,14 +8,13 @@ use crate::commands::{
 };
 use crate::editor_window::Section;
 use crate::settings::{DetectorConfig, Settings, ShowInDock};
-use light_core::detect::Moment;
-use light_core::detect::{Cause, Progress};
+use light_core::detect::{Cause, Moment, Progress};
 use light_core::library::{
     Interval, Library, MomentSet, Order, PaletteChange, Piece, SeqRef, Set, Shape,
 };
 use light_core::model::{Palette, Role, Sequence, Step, StepLen};
 use light_core::paint::Hsv;
-use light_core::patterns::{BUILDUP, CALM, Pattern, RHYTHM};
+use light_core::patterns::{Pattern, for_moment};
 
 use crate::qr::QrMatrix;
 use crate::runtime::DetectorEvent;
@@ -78,13 +77,12 @@ fn patterns_ts() -> String {
     fn json<T: serde::Serialize>(v: &T) -> String {
         serde_json::to_string(v).unwrap_or_default()
     }
-    let all = || RHYTHM.into_iter().chain(CALM).chain(BUILDUP);
     let groups: Vec<String> = [Moment::Rhythm, Moment::Calm, Moment::BuildUp]
         .into_iter()
         .map(|m| {
-            let items: Vec<String> = all()
-                .filter(|p| p.moment() == m)
-                .map(|p| format!("[{}, {}]", json(&p), json(&p.label())))
+            let items: Vec<String> = for_moment(m)
+                .iter()
+                .map(|p| format!("[{}, {}]", json(p), json(&p.label())))
                 .collect();
             format!("  {}: [{}],", json(&m).trim_matches('"'), items.join(", "))
         })
@@ -141,4 +139,19 @@ fn wire_ts_lists_every_pattern_once() {
         t.matches("\"fourPartChase\", \"Four-part chase\"").count(),
         1
     );
+}
+
+#[test]
+fn every_pattern_name_is_in_patterns_exactly_once() {
+    let decl = Pattern::decl(&Config::new());
+    let names: Vec<&str> = decl.split('"').skip(1).step_by(2).collect();
+    let patterns = patterns_ts();
+    for name in &names {
+        assert_eq!(
+            patterns.matches(&format!("[\"{name}\", ")).count(),
+            1,
+            "{name} must be in PATTERNS exactly once"
+        );
+    }
+    assert_eq!(patterns.matches("[\"").count(), names.len());
 }
