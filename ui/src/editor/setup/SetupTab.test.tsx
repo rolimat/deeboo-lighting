@@ -2,74 +2,38 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
 import { render } from "preact";
 import type { Settings, Status } from "../../api";
-
-vi.mock("../api", () => ({
-  api: {
-    getSettings: vi.fn(),
-    saveSettings: vi.fn(),
-    getFullStatus: vi.fn(),
-    onStatus: vi.fn(),
-    listMidiSources: vi.fn(),
-    listAudioInputs: vi.fn(),
-    onMidiSources: vi.fn(),
-    calibrateLatency: vi.fn(async () => {}),
-    quit: vi.fn(async () => {}),
-  },
-}));
 import { api } from "../api";
+import { defaultSettings, defaultStatus } from "../../fake/defaults";
+import { useFake } from "../../fake/vitest";
 import { SetupTab } from "./SetupTab";
 
-const settings = (over: Partial<Settings> = {}): Settings => ({
-  midiSource: null,
-  audioInput: null,
-  phraseBars: 8,
-  sensitivity: 5,
-  brightnessPct: 100,
-  leadMs: 100,
-  lightsOn: true,
-  calmKickDb: 14,
-  calmHighDb: 10,
-  riserDb: 6,
-  helpTooltips: true,
-  showInDock: "editor",
-  detectorByInput: {},
-  ...over,
-});
-const hsv = { h: 0, s: 0, v: 0 };
+const settings = (over: Partial<Settings> = {}): Settings => ({ ...defaultSettings(), ...over });
 const status = (over: Partial<Status> = {}): Status => ({
+  ...defaultStatus(),
   strip: { kind: "notFound" },
   bpm: 122,
   playing: true,
   beatInBar: 1,
   barInPhrase: 1,
-  phraseBars: 8,
   moment: "rhythm",
-  auto: true,
-  predicted: false,
-  lightsOn: true,
   midi: { source: "Clock A", ok: true },
   audio: { ok: true, device: "Mic B", levelDb: -20 },
-  selection: {
-    set: "",
-    setId: 1,
-    paletteAuto: true,
-    palette: { name: "", colours: [hsv, hsv, hsv] },
-  },
-  clip: null,
   ...over,
 });
 
+const h = useFake(api, () => ({ midiSources: ["Clock A"], audioInputs: ["Mic B"] }));
+
 let root: HTMLElement;
-let pushStatus: (s: Status) => void = () => {};
-let pushSources: (l: string[]) => void = () => {};
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r))));
 const mount = async (st: Status = status(), s: Settings = settings()) => {
-  vi.mocked(api.getFullStatus).mockResolvedValue(st);
-  vi.mocked(api.getSettings).mockResolvedValue(s);
+  h.fake.state.status = st;
+  h.fake.state.settings = s;
   await act(async () => {
     render(<SetupTab />, root);
     await new Promise((r) => setTimeout(r));
   });
+  // the real facade over the fake takes a few more promise hops than a canned mock did
+  await settle();
 };
 const q = <T extends HTMLElement>(sel: string) => {
   const el = root.querySelector<T>(sel);
@@ -77,31 +41,15 @@ const q = <T extends HTMLElement>(sel: string) => {
   return el;
 };
 const click = (el: HTMLElement) => act(async () => void el.click());
-const saved = () => vi.mocked(api.saveSettings).mock.calls.at(-1)?.[0];
+const saved = () => h.fake.calls("save_settings").at(-1)?.settings;
 
 beforeEach(() => {
   root = document.createElement("div");
   document.body.append(root);
-  // Like the backend: what was saved is what the next read returns.
-  vi.mocked(api.saveSettings).mockImplementation(async (s) => {
-    vi.mocked(api.getSettings).mockResolvedValue(s);
-    return s;
-  });
-  vi.mocked(api.listMidiSources).mockResolvedValue(["Clock A"]);
-  vi.mocked(api.listAudioInputs).mockResolvedValue(["Mic B"]);
-  vi.mocked(api.onStatus).mockImplementation(async (cb) => {
-    pushStatus = cb;
-    return () => {};
-  });
-  vi.mocked(api.onMidiSources).mockImplementation(async (cb) => {
-    pushSources = cb;
-    return () => {};
-  });
 });
 afterEach(async () => {
   await act(async () => render(null, root));
   root.remove();
-  vi.clearAllMocks();
 });
 
 it("midi_list_updates_on_sources_event", async () => {
@@ -111,7 +59,7 @@ it("midi_list_updates_on_sources_event", async () => {
     "Virtual port (Deeboo Lighting In)",
     "Clock A",
   ]);
-  await act(async () => void pushSources(["Clock A", "Late Source"]));
+  await act(async () => h.fake.emit("midi-sources", ["Clock A", "Late Source"]));
   expect(names().map((o) => o.textContent)).toContain("Late Source");
   expect(api.listMidiSources).toHaveBeenCalledTimes(1); // no polling
   expect(root.textContent).toContain("● Receiving · 122.0 BPM");
@@ -127,7 +75,7 @@ it("midi_list_updates_on_sources_event", async () => {
 
 it("a_failed_capture_is_named_in_setup", async () => {
   await mount();
-  await act(async () => void pushStatus(status({ audio: { ok: false, failed: true } })));
+  await act(async () => h.fake.emit("status", status({ audio: { ok: false, failed: true } })));
   expect(root.textContent).toContain("Capture failed");
 });
 
@@ -136,7 +84,7 @@ it("audio_level_and_permission_status", async () => {
   expect(q("[role=meter]").getAttribute("aria-valuenow")).toBe("-20");
   expect(root.textContent).toContain("Level OK");
   expect(root.textContent).toContain("Microphone access: allowed");
-  await act(async () => void pushStatus(status({ audio: { ok: false } })));
+  await act(async () => h.fake.emit("status", status({ audio: { ok: false } })));
   expect(root.querySelector("[role=meter]")).toBeNull();
   expect(root.textContent).toContain("System Settings");
   expect(root.textContent).toContain("Privacy & Security");
@@ -190,7 +138,7 @@ it("calibrate_without_a_clock_says_it_flashes_at_120", async () => {
   await click(btn);
   expect(api.calibrateLatency).toHaveBeenLastCalledWith(true);
   expect(root.textContent).toContain("flashes at 120 BPM until a MIDI clock plays");
-  await act(async () => void pushStatus(status({ strip: connected })));
+  await act(async () => h.fake.emit("status", status({ strip: connected })));
   expect(api.calibrateLatency).toHaveBeenLastCalledWith(true); // a clock arriving keeps it on
 });
 
@@ -198,7 +146,7 @@ it("calibrate_explains_what_is_missing", async () => {
   await mount(status({ strip: { kind: "notFound" } }));
   expect(q<HTMLButtonElement>("button[aria-label='Calibrate']").disabled).toBe(true);
   expect(root.textContent).toContain("Connect the strip first.");
-  await act(async () => void pushStatus(status({ strip: connected, lightsOn: false })));
+  await act(async () => h.fake.emit("status", status({ strip: connected, lightsOn: false })));
   expect(q<HTMLButtonElement>("button[aria-label='Calibrate']").disabled).toBe(true);
   expect(root.textContent).toContain("Turn the lights on to calibrate.");
 });
@@ -206,7 +154,7 @@ it("calibrate_explains_what_is_missing", async () => {
 it("calibrate_stops_when_the_lights_go_off", async () => {
   await mount(status({ strip: connected }));
   await click(q("button[aria-label='Calibrate']"));
-  await act(async () => void pushStatus(status({ strip: connected, lightsOn: false })));
+  await act(async () => h.fake.emit("status", status({ strip: connected, lightsOn: false })));
   expect(api.calibrateLatency).toHaveBeenLastCalledWith(false);
 });
 
@@ -241,9 +189,9 @@ it("moment_changes_slider_saves_sensitivity", async () => {
 });
 
 it("picking_another_input_shows_that_inputs_sensitivity", async () => {
-  await mount();
   // Like the backend: another input brings its own stored detector values.
-  vi.mocked(api.saveSettings).mockImplementation(async (v) => ({ ...v, sensitivity: 9 }));
+  const detector = { sensitivity: 9, calmKickDb: 14, calmHighDb: 10, riserDb: 6 };
+  await mount(status(), settings({ detectorByInput: { "Mic B": detector } }));
   const sel = q<HTMLSelectElement>("select[aria-label='Audio input']");
   sel.value = "Mic B";
   await act(async () => void sel.dispatchEvent(new Event("change", { bubbles: true })));
@@ -277,9 +225,7 @@ it("copy_never_names_midi_sync", async () => {
 it("a_save_keeps_settings_changed_elsewhere_since_mount", async () => {
   await mount();
   // The engine picked the clock source by itself after the tab opened.
-  vi.mocked(api.getSettings).mockResolvedValue(
-    settings({ midiSource: "Clock A", brightnessPct: 40 }),
-  );
+  h.fake.state.settings = settings({ midiSource: "Clock A", brightnessPct: 40 });
   await click(q("button[aria-label='Send earlier by 10 ms more']"));
   expect(saved()?.leadMs).toBe(110);
   expect(saved()?.midiSource).toBe("Clock A");
