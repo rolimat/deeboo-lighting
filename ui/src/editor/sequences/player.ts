@@ -7,6 +7,7 @@ const HALF_BEATS: Record<string, number> = { half: 1, one: 2, two: 4, four: 8 };
  * The fixture `player-fixture.json` is generated from the engine and checked in both languages.
  */
 export function stepAt(sequence: { steps: { len: string }[] }, halfBeat: number): number {
+  // `{ len: string }[]`, not `Step[]`: also run against a JSON fixture, so an unknown length must be tolerated.
   const lens = sequence.steps.map((s) => HALF_BEATS[s.len] ?? 1);
   const total = lens.reduce((a, b) => a + b, 0);
   if (total === 0) return 0;

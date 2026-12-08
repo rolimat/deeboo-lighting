@@ -3,8 +3,8 @@
 use ts_rs::{Config, TS};
 
 use crate::commands::{
-    AudioStatus, ClipDto, MidiStatus, PaletteView, Selection, Status, StripStatus, Thresholds,
-    UiCommandDto,
+    AudioStatus, ClipDto, MidiStatus, MomentDto, PaletteView, Selection, Status, StripStatus,
+    Thresholds, UiCommandDto,
 };
 use crate::editor_window::Section;
 use crate::settings::{DetectorConfig, Settings, ShowInDock};
@@ -75,7 +75,7 @@ pub fn wire_ts() -> String {
 /// The 33 patterns by moment, in declaration order, with their UI labels. Names come from serde.
 fn patterns_ts() -> String {
     fn json<T: serde::Serialize>(v: &T) -> String {
-        serde_json::to_string(v).unwrap_or_default()
+        serde_json::to_string(v).expect("serialize wire value")
     }
     let groups: Vec<String> = [Moment::Rhythm, Moment::Calm, Moment::BuildUp]
         .into_iter()
@@ -98,10 +98,11 @@ pub fn check_or_update(path: &str, text: &str) {
     if std::env::var_os("UPDATE_FIXTURES").is_some() {
         std::fs::write(path, text).expect("write wire file");
     }
-    let committed = std::fs::read_to_string(path).unwrap_or_default();
+    let committed =
+        std::fs::read_to_string(path).unwrap_or_else(|e| panic!("could not read {path}: {e}"));
     assert_eq!(
         committed, text,
-        "ui/src/wire.ts is stale: run UPDATE_FIXTURES=1 cargo test -p deeboo-lighting wire (in Docker) and commit it"
+        "{path} is stale: run UPDATE_FIXTURES=1 cargo test -p deeboo-lighting wire (in Docker) and commit it"
     );
 }
 
@@ -117,10 +118,13 @@ fn wire_ts_has_no_bigint() {
 
 #[test]
 fn wire_ts_names_no_secret() {
-    let t = wire_ts().to_lowercase();
+    // `keyinvalid` (a status string) and `[key in string]` (a mapped type) are the only legitimate hits.
+    let t = wire_ts()
+        .to_lowercase()
+        .replace("keyinvalid", "")
+        .replace("[key in string]", "");
     for word in [
-        "localkey",
-        "local_key",
+        "key",
         "token",
         "secret",
         "password",
@@ -129,16 +133,6 @@ fn wire_ts_names_no_secret() {
     ] {
         assert!(!t.contains(word), "{word} in wire.ts");
     }
-}
-
-#[test]
-fn wire_ts_lists_every_pattern_once() {
-    let t = wire_ts();
-    assert_eq!(t.matches("\"crossPairs\", \"Cross pairs\"").count(), 1);
-    assert_eq!(
-        t.matches("\"fourPartChase\", \"Four-part chase\"").count(),
-        1
-    );
 }
 
 #[test]
@@ -154,4 +148,10 @@ fn every_pattern_name_is_in_patterns_exactly_once() {
         );
     }
     assert_eq!(patterns.matches("[\"").count(), names.len());
+}
+
+#[test]
+fn moment_dto_is_the_same_wire_type_as_moment() {
+    let cfg = Config::new();
+    assert_eq!(MomentDto::decl(&cfg), Moment::decl(&cfg));
 }

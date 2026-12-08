@@ -9,7 +9,7 @@ import type {
   api as realApi,
 } from "./api";
 import { fromCells } from "./sequences/cells";
-import { PATTERNS as PATTERN_LISTS } from "./sequences/SequencesTab";
+import { PATTERNS as PATTERN_LISTS } from "../wire";
 
 /** Dev-only (`npm run dev`, open `editor.html?mock`); the marker lets the build check prove it is gone from dist. */
 export const MOCK_MARKER = "__DEEBOO_EDITOR_MOCK_HARNESS__";

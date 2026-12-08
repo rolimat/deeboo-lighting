@@ -29,7 +29,9 @@ pub const GRID: f32 = 64.0;
 pub struct Piece {
     pub x: f32,
     pub y: f32,
+    /// Degrees, a multiple of 15 below 360.
     pub angle: u16,
+    /// Length, 1 to 4.
     pub len: u8,
 }
 
@@ -169,7 +171,9 @@ pub struct Set {
 pub struct Library {
     pub schema_version: u16,
     pub shape: Shape,
+    /// `(id, palette)`. An id the backend does not know is a client-side handle; Rust assigns the real id on save.
     pub palettes: Vec<(u32, Palette)>,
+    /// `(id, sequence)`. An id the backend does not know is a client-side handle; Rust assigns the real id on save.
     pub sequences: Vec<(u32, Sequence)>,
     pub sets: Vec<Set>,
     pub active_set: u32,

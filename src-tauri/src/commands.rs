@@ -134,7 +134,7 @@ pub enum Pick {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-#[allow(clippy::struct_excessive_bools)] // mirrors the UI's status object
+#[allow(clippy::struct_excessive_bools)] // the UI's status type is generated from this one
 pub struct Status {
     pub strip: StripStatus,
     pub bpm: Option<f32>,

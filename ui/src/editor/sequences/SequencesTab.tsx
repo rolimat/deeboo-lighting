@@ -30,7 +30,6 @@ const MOMENTS: [MomentName, "rhythm" | "calm" | "buildup", IconName, string][] =
   ["calm", "calm", "calm", "Calm"],
   ["buildUp", "buildup", "buildup", "Build-up"],
 ];
-export { PATTERNS } from "../../wire";
 import { PATTERNS } from "../../wire";
 
 export type Sel =

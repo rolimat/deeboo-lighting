@@ -12,6 +12,7 @@ use std::fmt;
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct QrMatrix {
     pub size: u16,
+    /// Encodes the login; never logged.
     pub modules: Vec<bool>,
 }
 

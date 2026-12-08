@@ -111,7 +111,11 @@ detectorByInput: { [key in string]: DetectorConfig }, };
 
 export type Section = "sets" | "sequences" | "palettes" | "strip" | "detection" | "setup";
 
-export type QrMatrix = { size: number, modules: Array<boolean>, };
+export type QrMatrix = { size: number, 
+/**
+ * Encodes the login; never logged.
+ */
+modules: Array<boolean>, };
 
 export type WizardStep = "login" | "devices" | "search" | "segments" | "save";
 
@@ -121,7 +125,7 @@ export type DeviceDto = { id: string, name: string, product: string, online: boo
  */
 supported: boolean, 
 /**
- * Why the device can't be chosen, when the cause is its data (no usable local key).
+ * Why the device can't be chosen, when the cause is its data (missing or unusable credentials).
  */
 reason: string | null, };
 
@@ -173,7 +177,15 @@ export type Sequence = { name: string, moment: MomentName, steps: Array<Step>,
  */
 fade: boolean, };
 
-export type Piece = { x: number, y: number, angle: number, len: number, };
+export type Piece = { x: number, y: number, 
+/**
+ * Degrees, a multiple of 15 below 360.
+ */
+angle: number, 
+/**
+ * Length, 1 to 4.
+ */
+len: number, };
 
 export type Shape = { pieces: Array<Piece>, };
 
@@ -189,7 +201,15 @@ export type MomentSet = { sequences: Array<SeqRef>, order: Order, interval: Inte
 
 export type LibrarySet = { id: number, name: string, rhythm: MomentSet, calm: MomentSet, buildup: MomentSet, palettes: Array<number>, paletteOrder: Order, paletteChange: PaletteChange, };
 
-export type Library = { schemaVersion: number, shape: Shape, palettes: Array<[number, Palette]>, sequences: Array<[number, Sequence]>, sets: Array<LibrarySet>, activeSet: number, 
+export type Library = { schemaVersion: number, shape: Shape, 
+/**
+ * `(id, palette)`. An id the backend does not know is a client-side handle; Rust assigns the real id on save.
+ */
+palettes: Array<[number, Palette]>, 
+/**
+ * `(id, sequence)`. An id the backend does not know is a client-side handle; Rust assigns the real id on save.
+ */
+sequences: Array<[number, Sequence]>, sets: Array<LibrarySet>, activeSet: number, 
 /**
  * `None` = Auto: follow the active set's palette rotation.
  */
