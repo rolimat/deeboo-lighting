@@ -343,8 +343,10 @@ impl Strip {
     }
 }
 
-/// Gap between messages: the strip loses back-to-back ones (spec §5.3).
-pub(crate) const MESSAGE_GAP: Duration = Duration::from_millis(125);
+/// Gap between messages: the strip loses back-to-back ones (spec §5.3). The scheduler plans
+/// show paints with the same value.
+pub(crate) const MESSAGE_GAP: Duration =
+    Duration::from_micros(light_core::scheduler::MESSAGE_GAP_US);
 const MAX_SEGMENTS: u8 = 60;
 const MAX_FRAME: usize = 4096;
 const TUYA_PORT: u16 = 6668;
@@ -468,11 +470,10 @@ fn park_tail(c: &StripConfig) -> Option<PaintCommand> {
 }
 
 async fn park_unwired<P: Painter>(p: &P, c: &StripConfig) {
-    if let Some(off) = park_tail(c) {
-        if let Err(e) = p.paint(c.reported, &off).await {
-            log::warn!("strip tail not switched off: {e}");
-        }
-        tokio::time::sleep(MESSAGE_GAP).await;
+    if let Some(off) = park_tail(c)
+        && let Err(e) = p.paint(c.reported, &off).await
+    {
+        log::warn!("strip tail not switched off: {e}");
     }
 }
 
@@ -492,6 +493,7 @@ async fn identify_via<P: Painter>(p: &P, segment: u8, segments: u8) -> Result<()
     // Validate both before sending anything.
     encode(segments, &one).map_err(|_| StripError::Encode)?;
     p.paint(segments, &all).await?;
+    // Needed for the wizard, which has no `Spaced`; under `Spaced` the second wait is zero.
     tokio::time::sleep(MESSAGE_GAP).await;
     p.paint(segments, &one).await
 }
@@ -584,6 +586,39 @@ pub async fn listen_segment_count(
     r
 }
 
+/// Keeps `MESSAGE_GAP` between every write on one connection, whoever asks for it.
+/// Only the strip task uses it, one write at a time.
+struct Spaced<P> {
+    inner: P,
+    last: std::sync::Mutex<Option<tokio::time::Instant>>,
+}
+
+impl<P> Spaced<P> {
+    fn new(inner: P) -> Self {
+        Self {
+            inner,
+            last: std::sync::Mutex::new(None),
+        }
+    }
+}
+
+impl<P: Painter + Sync> Painter for Spaced<P> {
+    async fn paint(&self, segments: u8, cmd: &PaintCommand) -> Result<(), StripError> {
+        let last = self.last.lock().ok().and_then(|g| *g); // guard dropped before the await
+        if let Some(t) = last {
+            tokio::time::sleep_until(t + MESSAGE_GAP).await;
+        }
+        if let Ok(mut g) = self.last.lock() {
+            *g = Some(tokio::time::Instant::now());
+        }
+        self.inner.paint(segments, cmd).await
+    }
+
+    fn address(&self) -> Option<Ipv4Addr> {
+        self.inner.address()
+    }
+}
+
 /// What the strip task needs from a connected strip.
 pub trait Painter {
     fn paint(
@@ -672,7 +707,7 @@ pub async fn run<P, Fut>(
     mut rx: UnboundedReceiver<StripMsg>,
     report: impl Fn(StripStatus),
 ) where
-    P: Painter,
+    P: Painter + Sync,
     Fut: Future<Output = Result<P, StripError>>,
 {
     let mut cfg = initial.map(Arc::new);
@@ -750,6 +785,7 @@ pub async fn run<P, Fut>(
                     continue;
                 }
                 Ok(Ok(p)) => {
+                    let p = Spaced::new(p); // every write below keeps the gap
                     // Whatever queued up while connecting is stale (the engine repaints on
                     // `Connected`), except a newer config.
                     let mut newer = None;
@@ -1359,6 +1395,115 @@ mod tests {
         );
         assert_eq!(hex(&sent[1].1), "0001000a010000000003e88103");
         assert!(sent[1].0 - sent[0].0 >= Duration::from_millis(125));
+    }
+
+    fn at(rec: &Recorder) -> Vec<tokio::time::Instant> {
+        rec.0.lock().unwrap().iter().map(|(t, _)| *t).collect()
+    }
+
+    fn assert_spaced(times: &[tokio::time::Instant], n: usize) {
+        assert_eq!(times.len(), n);
+        for w in times.windows(2) {
+            assert!(w[1] - w[0] >= MESSAGE_GAP, "{:?}", w[1] - w[0]);
+        }
+    }
+
+    fn bucket() -> PaintCommand {
+        PaintCommand::Bucket(Hsv {
+            h: 0,
+            s: 1000,
+            v: 1000,
+        })
+    }
+
+    #[test]
+    fn back_to_back_paints_are_spaced_by_the_message_gap() {
+        let sp = Spaced::new(Recorder(Mutex::default()));
+        paused(async {
+            for _ in 0..3 {
+                sp.paint(10, &bucket()).await.unwrap();
+            }
+        });
+        assert_spaced(&at(&sp.inner), 3);
+    }
+
+    #[test]
+    fn a_paint_long_after_the_last_one_is_not_delayed() {
+        let sp = Spaced::new(Recorder(Mutex::default()));
+        let (before, after) = paused(async {
+            sp.paint(10, &bucket()).await.unwrap();
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let before = tokio::time::Instant::now();
+            sp.paint(10, &bucket()).await.unwrap();
+            (before, at(&sp.inner)[1])
+        });
+        assert_eq!(after, before);
+    }
+
+    #[test]
+    fn an_identify_right_after_a_paint_waits_for_the_gap() {
+        let sp = Spaced::new(Recorder(Mutex::default()));
+        paused(async {
+            sp.paint(10, &bucket()).await.unwrap();
+            identify_via(&sp, 3, 10).await.unwrap();
+        });
+        assert_spaced(&at(&sp.inner), 3);
+    }
+
+    #[test]
+    fn a_paint_right_after_an_identify_waits_for_the_gap() {
+        let sp = Spaced::new(Recorder(Mutex::default()));
+        paused(async {
+            identify_via(&sp, 3, 10).await.unwrap();
+            sp.paint(10, &bucket()).await.unwrap();
+        });
+        assert_spaced(&at(&sp.inner), 3);
+    }
+
+    struct Timed(Arc<Recorder>);
+
+    impl Painter for Timed {
+        fn paint(
+            &self,
+            segments: u8,
+            cmd: &PaintCommand,
+        ) -> impl Future<Output = Result<(), StripError>> + Send {
+            self.0.paint(segments, cmd)
+        }
+    }
+
+    #[test]
+    fn the_strip_task_spaces_a_paint_an_identify_and_a_paint_queued_together() {
+        let rec = Arc::new(Recorder(Mutex::default()));
+        let r = Arc::clone(&rec);
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        paused(async move {
+            let task = run(
+                Some(wired(10, 10)),
+                move |_| {
+                    let p = Timed(Arc::clone(&r));
+                    async move { Ok(p) }
+                },
+                rx,
+                |_| {},
+            );
+            let feed = async {
+                settle().await;
+                tx.send(StripMsg::Paint(bucket())).unwrap_or_default();
+                tx.send(StripMsg::Identify(3)).unwrap_or_default();
+                tx.send(StripMsg::Paint(bucket())).unwrap_or_default();
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                drop(tx);
+            };
+            tokio::join!(task, feed);
+        });
+        let sent = rec.0.lock().unwrap();
+        // paint, identify eraser, identify white, paint
+        assert_eq!(sent.len(), 4);
+        let times: Vec<_> = sent.iter().map(|(t, _)| *t).collect();
+        assert_spaced(&times, 4);
+        assert_eq!(hex(&sent[0].1), hex(&sent[3].1));
+        assert_eq!(hex(&sent[2].1), "0001000a010000000003e88103");
     }
 
     struct Shared(Arc<Mutex<Vec<String>>>);
