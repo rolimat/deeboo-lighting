@@ -14,6 +14,7 @@ Two entry points: the popover (`ui/index.html`, `ui/src/*.ts`, plain TS and CSS)
 - All text is English. "Smart Life" appears only in the connection flows; never name other third-party software.
 - Icon-only buttons need an `aria-label`.
 - The UI only talks to Rust through `ui/src/api.ts` (editor: `ui/src/editor/api.ts`); views never import `@tauri-apps/api` directly.
+- `ui/src/ipc.ts` is the only file that imports `@tauri-apps/api`; the two `api.ts` facades call `backend` (looked up per call, never captured); a new command gets a row in `Commands`.
 - Webview loads only bundled files: strict CSP, no inline scripts or styles, no remote origins. The QR is rendered locally.
 - Never show a secret. The key is shown masked; nothing secret enters the DOM, console or state objects.
 - The popover may call only `select_set`, `set_live_set`, `select_palette` (all return the new `Selection`: set name, `paletteAuto`, palette name, its three colours; the palette cycle is Auto, p1 .. pn, Auto over the live set) and `open_editor` besides the status/settings commands; `status.selection` carries the same for rendering.
