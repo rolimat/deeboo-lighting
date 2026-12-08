@@ -1100,7 +1100,13 @@ pub fn spawn(
                         log::debug!("midi-sources event not delivered: {e}");
                     }
                 }),
-                Box::new(move |n| choice_app.state::<AppState>().remember_midi_source(n)),
+                // The settings save syncs to disk: off the engine thread, so it cannot delay a beat.
+                Box::new(move |n| {
+                    let (app, name) = (choice_app.clone(), n.to_owned());
+                    let _ = std::thread::Builder::new()
+                        .name("midi-choice".into())
+                        .spawn(move || app.state::<AppState>().remember_midi_source(&name));
+                }),
             );
             crate::midi::watch_sources(&midi_watch_tx);
             core.handle(Input::Library(Box::new(library)), clock.now_us());
