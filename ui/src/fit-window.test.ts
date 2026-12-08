@@ -1,8 +1,10 @@
 import { expect, it, vi } from "vitest";
 
-vi.mock("./api", () => ({ api: { setWindowHeight: vi.fn(() => Promise.resolve()) } }));
 import { api } from "./api";
+import { useFake } from "./fake/vitest";
 import { fitWindow } from "./fit-window";
+
+useFake(api);
 
 it("reports_height_changes", () => {
   let cb: ResizeObserverCallback = () => {};
