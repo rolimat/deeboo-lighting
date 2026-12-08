@@ -1,4 +1,4 @@
-//! IPC commands. Every DTO here is mirrored in `ui/src/api.ts`.
+//! IPC commands. The TypeScript side of every DTO here is generated into `ui/src/wire.ts` by `src-tauri/src/wire.rs`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TrySendError;
