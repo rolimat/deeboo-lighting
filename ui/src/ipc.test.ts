@@ -79,6 +79,18 @@ describe("ipc", () => {
     expect(found.sort()).toEqual(["editor/mock.ts", "mock.ts"]);
   });
 
+  it("no_test_file_mocks_an_api_module", () => {
+    const sources = import.meta.glob(["./**/*.test.{ts,tsx}", "!./ipc.test.ts"], {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+    const found = Object.entries(sources)
+      .filter(([, src]) => /vi\.mock\(\s*"(\.\.?\/)+api"/.test(String(src)))
+      .map(([path]) => path.replace("./", ""));
+    expect(found).toEqual([]);
+  });
+
   it("the_command_table_is_exactly_the_two_capabilities", () => {
     expect([...COMMAND_NAMES].sort()).toEqual(
       [...new Set([...allowed("popover.json"), ...allowed("editor.json")])].sort(),

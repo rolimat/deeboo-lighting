@@ -18,6 +18,8 @@ beforeAll(() => {
   installMock();
 });
 afterAll(() => {
+  // installMock assigns every member of the fake (marker, state, ...): drop what the real backend lacks.
+  for (const k of Object.keys(backend)) if (!(k in real)) Reflect.deleteProperty(backend, k);
   Object.assign(backend, real);
   document.body.innerHTML = "";
 });
