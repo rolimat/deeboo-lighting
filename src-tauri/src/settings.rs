@@ -690,6 +690,14 @@ mod tests {
         assert_eq!((s.calm_kick_db, s.calm_high_db, s.riser_db), want);
     }
 
+    /// The defaults follow the detector: a retune outside the panel's ranges must fail here, not
+    /// on a user's first save.
+    #[test]
+    fn the_defaults_are_valid() {
+        assert!(Settings::default().validate().is_ok());
+        assert!(DetectorConfig::default().validate().is_ok());
+    }
+
     #[test]
     fn the_threshold_range_messages_are_pinned() {
         let bad = |f: fn(&mut DetectorConfig)| {
