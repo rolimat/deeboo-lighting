@@ -12,8 +12,11 @@ const MAX_SEGMENTS: usize = 127;
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Hsv {
+    /// 0 to 360.
     pub h: u16,
+    /// 0 to 1000.
     pub s: u16,
+    /// 0 to 1000.
     pub v: u16,
 }
 

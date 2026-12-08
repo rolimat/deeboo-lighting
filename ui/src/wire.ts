@@ -26,7 +26,19 @@ failed?: boolean, device?: string,
  */
 levelDb?: number, };
 
-export type Hsv = { h: number, s: number, v: number, };
+export type Hsv = { 
+/**
+ * 0 to 360.
+ */
+h: number, 
+/**
+ * 0 to 1000.
+ */
+s: number, 
+/**
+ * 0 to 1000.
+ */
+v: number, };
 
 export type PaletteView = { name: string, 
 /**
