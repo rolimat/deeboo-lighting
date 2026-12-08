@@ -1,22 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
 import { render } from "preact";
-import type { Library, MomentName, Role } from "../api";
+import type { Library, MomentName, Role, Status } from "../api";
 
-vi.mock("../api", () => ({
-  api: {
-    getLibrary: vi.fn(),
-    saveLibrary: vi.fn(),
-    setLiveSet: vi.fn(),
-    previewSequence: vi.fn(),
-    getFullStatus: vi.fn(async () => ({ bpm: null, playing: false })),
-    onStatus: vi.fn(async () => () => {}),
-  },
-}));
 import { api } from "../api";
+import { defaultStatus } from "../../fake/defaults";
+import { useFake } from "../../fake/vitest";
 import { useLibrary } from "../state/library";
 import { SetsTab } from "./SetsTab";
-import { renumbering } from "../state/renumber-mock";
 import { installDropGuard } from "../drag";
 import type { BarActions } from "../sequences/SequencesTab";
 
@@ -72,6 +63,8 @@ const lib = (): Library => ({
   activePalette: null,
 });
 
+const h = useFake(api, () => ({ library: lib() }));
+
 let root: HTMLElement;
 let store: ReturnType<typeof useLibrary>;
 let actions: BarActions | null = null;
@@ -119,12 +112,13 @@ const dragDrop = async (from: Element | null, to: Element | null) => {
   await fire(to, "drop");
   await fire(from, "dragend");
 };
-const status = (clip: object | null) => ({
+const status = (clip: Status["clip"], setId = 1) => ({
+  ...defaultStatus(),
   bpm: 120,
   playing: true,
-  moment: "rhythm",
+  moment: "rhythm" as const,
   clip,
-  selection: { palette: { name: "Neon" } },
+  selection: { ...defaultStatus().selection, setId },
 });
 const refs = (m: "rhythm" | "calm" | "buildup", set = 0) => store.lib?.sets[set]?.[m].sequences;
 
@@ -132,16 +126,11 @@ beforeEach(async () => {
   root = document.createElement("div");
   document.body.append(root);
   actions = null;
-  vi.mocked(api.getLibrary).mockResolvedValue(lib());
-  vi.mocked(api.saveLibrary).mockImplementation(async (l) => l);
-  vi.mocked(api.setLiveSet).mockResolvedValue({} as never);
-  vi.mocked(api.previewSequence).mockResolvedValue();
   await mount();
 });
 afterEach(async () => {
   await act(async () => render(null, root));
   root.remove();
-  vi.clearAllMocks();
 });
 
 it("calm_sequence_cannot_drop_on_rhythm", async () => {
@@ -234,7 +223,6 @@ it("palette_row_full_width_wraps_with_drop_zone_last", async () => {
 });
 
 it("play_live_calls_set_live_set_and_not_save", async () => {
-  vi.mocked(api.getLibrary).mockResolvedValue({ ...lib(), activeSet: 2 });
   await click(q("button[aria-label='Play Club live']"));
   expect(api.setLiveSet).toHaveBeenCalledWith(2);
   await act(async () => void (await settle(450)));
@@ -344,9 +332,7 @@ it("clip_mini_preview_shows_the_first_steps_segments", () => {
 });
 
 it("playing_clip_glows_with_progress_only_on_the_live_set", async () => {
-  vi.mocked(api.getFullStatus).mockResolvedValue(
-    status({ moment: "rhythm", index: 1, elapsed: 4, total: 16 }) as never,
-  );
+  h.fake.state.status = status({ moment: "rhythm", index: 1, elapsed: 4, total: 16 });
   await act(async () => render(null, root));
   await mount();
   const clip = q("[data-clip='rhythm-1']");
@@ -359,18 +345,13 @@ it("playing_clip_glows_with_progress_only_on_the_live_set", async () => {
 });
 
 it("the_live_set_follows_the_status_when_the_popover_changes_it", async () => {
-  let push: (s: never) => void = () => {};
-  vi.mocked(api.onStatus).mockImplementation(async (cb) => {
-    push = cb as never;
-    return () => {};
-  });
   await act(async () => render(null, root));
   await mount();
   expect(q("button[aria-label='Playing Main live']")).toBeTruthy();
   await click(qa("nav button").find((b) => b.textContent === "Main")); // pin Main as the open set
-  const st = { ...status({ moment: "rhythm", index: 1, elapsed: 4, total: 16 }) };
-  st.selection = { palette: { name: "Neon" }, setId: 2 } as never;
-  await act(async () => void push(st as never));
+  await act(async () =>
+    h.fake.emit("status", status({ moment: "rhythm", index: 1, elapsed: 4, total: 16 }, 2)),
+  );
   expect(q("button[aria-label='Playing Club live']")).toBeTruthy();
   expect(q("button[aria-label='Play Main live']")).toBeTruthy();
   // Main is open but no longer live: no playing clip is drawn on it.
@@ -407,7 +388,6 @@ it("a_drop_on_the_set_name_input_is_cancelled_and_the_name_is_unchanged", async 
 });
 
 it("a_new_set_stays_open_after_its_id_is_renumbered_and_edits_it_not_the_live_set", async () => {
-  vi.mocked(api.saveLibrary).mockImplementation(renumbering(lib()));
   await click(qa("nav button").find((b) => b.textContent?.includes("New set")));
   await act(async () => void (await settle(600)));
   expect(store.lib?.sets.map((s) => s.id)).toEqual([1, 2, 3]);

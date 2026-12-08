@@ -1,64 +1,29 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-import type { Status } from "./api";
-
-let push: ((s: Status) => void) | undefined;
-let resolveGet: ((s: Status) => void) | undefined;
-
-vi.mock("./api", () => ({
-  api: {
-    popoverVisible: vi.fn(() => Promise.resolve()),
-    onStatus: vi.fn((cb: (s: Status) => void) => {
-      push = cb;
-      return Promise.resolve(() => {});
-    }),
-    getStatus: vi.fn(
-      () =>
-        new Promise<Status>((r) => {
-          resolveGet = r;
-        }),
-    ),
-  },
-}));
-import { api } from "./api";
+import { api, type Status } from "./api";
+import { defaultStatus } from "./fake/defaults";
+import { useFake } from "./fake/vitest";
 import { syncStatus } from "./status-sync";
 
-const base: Omit<Status, "strip"> = {
-  bpm: null,
-  playing: false,
-  beatInBar: null,
-  barInPhrase: null,
-  phraseBars: 8,
-  moment: "rhythm",
-  auto: true,
-  predicted: false,
-  lightsOn: true,
-  midi: { source: null, ok: true },
-  audio: { ok: false },
-  clip: null,
-  selection: {
-    set: "Default",
-    setId: 1,
-    paletteAuto: false,
-    palette: {
-      name: "Test",
-      colours: [
-        { h: 0, s: 1000, v: 1000 },
-        { h: 240, s: 1000, v: 1000 },
-        { h: 120, s: 350, v: 1000 },
-      ],
-    },
-  },
-};
-const connecting: Status = { ...base, strip: { kind: "connecting" } };
+const h = useFake(api);
+let resolveGet: ((s: Status) => void) | undefined;
+
+const connecting: Status = { ...defaultStatus(), strip: { kind: "connecting" } };
 const connected: Status = {
-  ...base,
+  ...defaultStatus(),
   strip: { kind: "connected", name: "dj lights", segments: 10, reported: 10 },
 };
 
+// The initial read stays pending until the test resolves it, to order it against pushes.
 beforeEach(() => {
-  push = undefined;
   resolveGet = undefined;
+  h.fake.on(
+    "get_status",
+    () =>
+      new Promise<Status>((r) => {
+        resolveGet = r;
+      }),
+  );
 });
 
 it("applies_the_initial_status", async () => {
@@ -76,7 +41,7 @@ it("applies_pushed_status_changes", async () => {
   await vi.waitFor(() => expect(resolveGet).toBeDefined());
   resolveGet?.(connecting);
   await done;
-  push?.(connected);
+  h.fake.emit("status", connected);
   expect(update).toHaveBeenLastCalledWith(connected);
 });
 
@@ -84,7 +49,7 @@ it("a_push_before_the_initial_read_returns_wins", async () => {
   const update = vi.fn();
   const done = syncStatus(update);
   await vi.waitFor(() => expect(resolveGet).toBeDefined());
-  push?.(connected);
+  h.fake.emit("status", connected);
   resolveGet?.(connecting);
   await done;
   expect(update).toHaveBeenLastCalledWith(connected);
@@ -142,7 +107,7 @@ it("a_push_during_a_visibility_reread_wins", async () => {
   resolveGet = undefined;
   setVisibility("visible");
   await vi.waitFor(() => expect(resolveGet).toBeDefined());
-  push?.(connected);
+  h.fake.emit("status", connected);
   (resolveGet as ((s: Status) => void) | undefined)?.(connecting);
   await Promise.resolve();
   await Promise.resolve();

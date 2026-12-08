@@ -1,0 +1,3970 @@
+{
+  "saveLibrary": [
+    {
+      "name": "new_set_and_palette_get_the_next_ids",
+      "saved": {
+        "activePalette": null,
+        "activeSet": 1,
+        "palettes": [
+          [
+            1,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "Ocean",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            2,
+            {
+              "contraste": {
+                "h": 325,
+                "s": 1000,
+                "v": 1000
+              },
+              "name": "Laser",
+              "principal": {
+                "h": 125,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 160,
+                "s": 600,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            3,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "New palette",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ]
+        ],
+        "schemaVersion": 3,
+        "sequences": [
+          [
+            1,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "Cross pairs",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            2,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "New sequence",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "sets": [
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 1,
+            "name": "Auto",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              1,
+              2
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            }
+          },
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 2,
+            "name": "New set",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              3
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                {
+                  "id": 2
+                }
+              ]
+            }
+          }
+        ],
+        "shape": {
+          "pieces": [
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 1.0,
+              "y": 0.0
+            }
+          ]
+        }
+      },
+      "sent": {
+        "activePalette": null,
+        "activeSet": 1,
+        "palettes": [
+          [
+            1,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "Ocean",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            2,
+            {
+              "contraste": {
+                "h": 325,
+                "s": 1000,
+                "v": 1000
+              },
+              "name": "Laser",
+              "principal": {
+                "h": 125,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 160,
+                "s": 600,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            1000001,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "New palette",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ]
+        ],
+        "schemaVersion": 3,
+        "sequences": [
+          [
+            1,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "Cross pairs",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            1000002,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "New sequence",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "sets": [
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 1,
+            "name": "Auto",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              1,
+              2
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            }
+          },
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 1000000,
+            "name": "New set",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              1000001
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                {
+                  "id": 1000002
+                }
+              ]
+            }
+          }
+        ],
+        "shape": {
+          "pieces": [
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 1.0,
+              "y": 0.0
+            }
+          ]
+        }
+      },
+      "stored": {
+        "activePalette": null,
+        "activeSet": 1,
+        "palettes": [
+          [
+            1,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "Ocean",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            2,
+            {
+              "contraste": {
+                "h": 325,
+                "s": 1000,
+                "v": 1000
+              },
+              "name": "Laser",
+              "principal": {
+                "h": 125,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 160,
+                "s": 600,
+                "v": 1000
+              }
+            }
+          ]
+        ],
+        "schemaVersion": 3,
+        "sequences": [
+          [
+            1,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "Cross pairs",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "sets": [
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 1,
+            "name": "Auto",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              1,
+              2
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            }
+          }
+        ],
+        "shape": {
+          "pieces": [
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 1.0,
+              "y": 0.0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "known_ids_are_untouched",
+      "saved": {
+        "activePalette": null,
+        "activeSet": 1,
+        "palettes": [
+          [
+            1,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "Ocean",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            2,
+            {
+              "contraste": {
+                "h": 325,
+                "s": 1000,
+                "v": 1000
+              },
+              "name": "Also renamed",
+              "principal": {
+                "h": 125,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 160,
+                "s": 600,
+                "v": 1000
+              }
+            }
+          ]
+        ],
+        "schemaVersion": 3,
+        "sequences": [
+          [
+            1,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "Cross pairs",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "sets": [
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 1,
+            "name": "Renamed",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              1,
+              2
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            }
+          }
+        ],
+        "shape": {
+          "pieces": [
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 1.0,
+              "y": 0.0
+            }
+          ]
+        }
+      },
+      "sent": {
+        "activePalette": null,
+        "activeSet": 1,
+        "palettes": [
+          [
+            1,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "Ocean",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            2,
+            {
+              "contraste": {
+                "h": 325,
+                "s": 1000,
+                "v": 1000
+              },
+              "name": "Also renamed",
+              "principal": {
+                "h": 125,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 160,
+                "s": 600,
+                "v": 1000
+              }
+            }
+          ]
+        ],
+        "schemaVersion": 3,
+        "sequences": [
+          [
+            1,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "Cross pairs",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "sets": [
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 1,
+            "name": "Renamed",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              1,
+              2
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            }
+          }
+        ],
+        "shape": {
+          "pieces": [
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 1.0,
+              "y": 0.0
+            }
+          ]
+        }
+      },
+      "stored": {
+        "activePalette": null,
+        "activeSet": 1,
+        "palettes": [
+          [
+            1,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "Ocean",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            2,
+            {
+              "contraste": {
+                "h": 325,
+                "s": 1000,
+                "v": 1000
+              },
+              "name": "Laser",
+              "principal": {
+                "h": 125,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 160,
+                "s": 600,
+                "v": 1000
+              }
+            }
+          ]
+        ],
+        "schemaVersion": 3,
+        "sequences": [
+          [
+            1,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "Cross pairs",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "sets": [
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 1,
+            "name": "Auto",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              1,
+              2
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            }
+          }
+        ],
+        "shape": {
+          "pieces": [
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 1.0,
+              "y": 0.0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the_live_selection_is_not_the_editors_to_move",
+      "saved": {
+        "activePalette": 3,
+        "activeSet": 2,
+        "palettes": [
+          [
+            1,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "Ocean",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            2,
+            {
+              "contraste": {
+                "h": 325,
+                "s": 1000,
+                "v": 1000
+              },
+              "name": "Laser",
+              "principal": {
+                "h": 125,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 160,
+                "s": 600,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            3,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "New palette",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ]
+        ],
+        "schemaVersion": 3,
+        "sequences": [
+          [
+            1,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "Cross pairs",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            2,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "New sequence",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "sets": [
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 1,
+            "name": "Auto",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              1,
+              2
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            }
+          },
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 2,
+            "name": "Edited",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              3
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                {
+                  "id": 2
+                }
+              ]
+            }
+          }
+        ],
+        "shape": {
+          "pieces": [
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 1.0,
+              "y": 0.0
+            }
+          ]
+        }
+      },
+      "sent": {
+        "activePalette": null,
+        "activeSet": 1,
+        "palettes": [
+          [
+            1,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "Ocean",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            2,
+            {
+              "contraste": {
+                "h": 325,
+                "s": 1000,
+                "v": 1000
+              },
+              "name": "Laser",
+              "principal": {
+                "h": 125,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 160,
+                "s": 600,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            3,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "New palette",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ]
+        ],
+        "schemaVersion": 3,
+        "sequences": [
+          [
+            1,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "Cross pairs",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            2,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "New sequence",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "sets": [
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 1,
+            "name": "Auto",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              1,
+              2
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            }
+          },
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 2,
+            "name": "Edited",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              3
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                {
+                  "id": 2
+                }
+              ]
+            }
+          }
+        ],
+        "shape": {
+          "pieces": [
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 1.0,
+              "y": 0.0
+            }
+          ]
+        }
+      },
+      "stored": {
+        "activePalette": 3,
+        "activeSet": 2,
+        "palettes": [
+          [
+            1,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "Ocean",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            2,
+            {
+              "contraste": {
+                "h": 325,
+                "s": 1000,
+                "v": 1000
+              },
+              "name": "Laser",
+              "principal": {
+                "h": 125,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 160,
+                "s": 600,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            3,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "New palette",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ]
+        ],
+        "schemaVersion": 3,
+        "sequences": [
+          [
+            1,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "Cross pairs",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            2,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "New sequence",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "sets": [
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 1,
+            "name": "Auto",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              1,
+              2
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            }
+          },
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 2,
+            "name": "New set",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              3
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                {
+                  "id": 2
+                }
+              ]
+            }
+          }
+        ],
+        "shape": {
+          "pieces": [
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 1.0,
+              "y": 0.0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the_live_set_deleted_falls_back_to_the_first_and_drops_the_pin",
+      "saved": {
+        "activePalette": null,
+        "activeSet": 1,
+        "palettes": [
+          [
+            1,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "Ocean",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            2,
+            {
+              "contraste": {
+                "h": 325,
+                "s": 1000,
+                "v": 1000
+              },
+              "name": "Laser",
+              "principal": {
+                "h": 125,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 160,
+                "s": 600,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            3,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "New palette",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ]
+        ],
+        "schemaVersion": 3,
+        "sequences": [
+          [
+            1,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "Cross pairs",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            2,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "New sequence",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "sets": [
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 1,
+            "name": "Auto",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              1,
+              2
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            }
+          }
+        ],
+        "shape": {
+          "pieces": [
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 1.0,
+              "y": 0.0
+            }
+          ]
+        }
+      },
+      "sent": {
+        "activePalette": 3,
+        "activeSet": 2,
+        "palettes": [
+          [
+            1,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "Ocean",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            2,
+            {
+              "contraste": {
+                "h": 325,
+                "s": 1000,
+                "v": 1000
+              },
+              "name": "Laser",
+              "principal": {
+                "h": 125,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 160,
+                "s": 600,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            3,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "New palette",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ]
+        ],
+        "schemaVersion": 3,
+        "sequences": [
+          [
+            1,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "Cross pairs",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            2,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "New sequence",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "sets": [
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 1,
+            "name": "Auto",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              1,
+              2
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            }
+          }
+        ],
+        "shape": {
+          "pieces": [
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 1.0,
+              "y": 0.0
+            }
+          ]
+        }
+      },
+      "stored": {
+        "activePalette": 3,
+        "activeSet": 2,
+        "palettes": [
+          [
+            1,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "Ocean",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            2,
+            {
+              "contraste": {
+                "h": 325,
+                "s": 1000,
+                "v": 1000
+              },
+              "name": "Laser",
+              "principal": {
+                "h": 125,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 160,
+                "s": 600,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            3,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "New palette",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ]
+        ],
+        "schemaVersion": 3,
+        "sequences": [
+          [
+            1,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "Cross pairs",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            2,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "New sequence",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "sets": [
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 1,
+            "name": "Auto",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              1,
+              2
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            }
+          },
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 2,
+            "name": "New set",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              3
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                {
+                  "id": 2
+                }
+              ]
+            }
+          }
+        ],
+        "shape": {
+          "pieces": [
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 1.0,
+              "y": 0.0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "the_editors_provisional_live_ids_do_not_become_the_live_selection",
+      "saved": {
+        "activePalette": null,
+        "activeSet": 1,
+        "palettes": [
+          [
+            1,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "Ocean",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            2,
+            {
+              "contraste": {
+                "h": 325,
+                "s": 1000,
+                "v": 1000
+              },
+              "name": "Laser",
+              "principal": {
+                "h": 125,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 160,
+                "s": 600,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            3,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "New palette",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ]
+        ],
+        "schemaVersion": 3,
+        "sequences": [
+          [
+            1,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "Cross pairs",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            2,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "New sequence",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "sets": [
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 1,
+            "name": "Auto",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              1,
+              2
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            }
+          },
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 2,
+            "name": "New set",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              3
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                {
+                  "id": 2
+                }
+              ]
+            }
+          }
+        ],
+        "shape": {
+          "pieces": [
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 1.0,
+              "y": 0.0
+            }
+          ]
+        }
+      },
+      "sent": {
+        "activePalette": 1000001,
+        "activeSet": 1000000,
+        "palettes": [
+          [
+            1,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "Ocean",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            2,
+            {
+              "contraste": {
+                "h": 325,
+                "s": 1000,
+                "v": 1000
+              },
+              "name": "Laser",
+              "principal": {
+                "h": 125,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 160,
+                "s": 600,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            1000001,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "New palette",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ]
+        ],
+        "schemaVersion": 3,
+        "sequences": [
+          [
+            1,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "Cross pairs",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ],
+          [
+            1000002,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "New sequence",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "sets": [
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 1,
+            "name": "Auto",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              1,
+              2
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            }
+          },
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 1000000,
+            "name": "New set",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              1000001
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                {
+                  "id": 1000002
+                }
+              ]
+            }
+          }
+        ],
+        "shape": {
+          "pieces": [
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 1.0,
+              "y": 0.0
+            }
+          ]
+        }
+      },
+      "stored": {
+        "activePalette": null,
+        "activeSet": 1,
+        "palettes": [
+          [
+            1,
+            {
+              "contraste": {
+                "h": 320,
+                "s": 900,
+                "v": 1000
+              },
+              "name": "Ocean",
+              "principal": {
+                "h": 190,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 190,
+                "s": 300,
+                "v": 1000
+              }
+            }
+          ],
+          [
+            2,
+            {
+              "contraste": {
+                "h": 325,
+                "s": 1000,
+                "v": 1000
+              },
+              "name": "Laser",
+              "principal": {
+                "h": 125,
+                "s": 1000,
+                "v": 1000
+              },
+              "suave": {
+                "h": 160,
+                "s": 600,
+                "v": 1000
+              }
+            }
+          ]
+        ],
+        "schemaVersion": 3,
+        "sequences": [
+          [
+            1,
+            {
+              "fade": true,
+              "moment": "rhythm",
+              "name": "Cross pairs",
+              "steps": [
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "principal"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "principal",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "off",
+                    "contraste"
+                  ]
+                },
+                {
+                  "len": "one",
+                  "roles": [
+                    "contraste",
+                    "off"
+                  ]
+                }
+              ]
+            }
+          ]
+        ],
+        "sets": [
+          {
+            "buildup": {
+              "interval": {
+                "bars": 2
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "calm": {
+              "interval": "oncePerBreak",
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            },
+            "id": 1,
+            "name": "Auto",
+            "paletteChange": "atDrop",
+            "paletteOrder": "inOrder",
+            "palettes": [
+              1,
+              2
+            ],
+            "rhythm": {
+              "interval": {
+                "bars": 8
+              },
+              "order": "inOrder",
+              "sequences": [
+                "generated"
+              ]
+            }
+          }
+        ],
+        "shape": {
+          "pieces": [
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 0.0,
+              "y": 0.0
+            },
+            {
+              "angle": 0,
+              "len": 1,
+              "x": 1.0,
+              "y": 0.0
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "saveSettings": [
+    {
+      "name": "same_input_keeps_the_values",
+      "saved": {
+        "audioInput": "Mic",
+        "brightnessPct": 50,
+        "calmHighDb": 15.5,
+        "calmKickDb": 12.5,
+        "detectorByInput": {},
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 3.5,
+        "sensitivity": 9,
+        "showInDock": "editor"
+      },
+      "sent": {
+        "audioInput": "Mic",
+        "brightnessPct": 50,
+        "calmHighDb": 15.5,
+        "calmKickDb": 12.5,
+        "detectorByInput": {},
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 3.5,
+        "sensitivity": 9,
+        "showInDock": "editor"
+      },
+      "stored": {
+        "audioInput": "Mic",
+        "brightnessPct": 100,
+        "calmHighDb": 15.5,
+        "calmKickDb": 12.5,
+        "detectorByInput": {},
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 3.5,
+        "sensitivity": 3,
+        "showInDock": "editor"
+      }
+    },
+    {
+      "name": "a_new_input_gets_the_defaults_and_the_old_one_is_remembered",
+      "saved": {
+        "audioInput": "Mic",
+        "brightnessPct": 100,
+        "calmHighDb": 12.0,
+        "calmKickDb": 16.0,
+        "detectorByInput": {
+          "": {
+            "calmHighDb": 10.5,
+            "calmKickDb": 20.5,
+            "riserDb": 8.5,
+            "sensitivity": 7
+          }
+        },
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 5.0,
+        "sensitivity": 5,
+        "showInDock": "editor"
+      },
+      "sent": {
+        "audioInput": "Mic",
+        "brightnessPct": 100,
+        "calmHighDb": 10.5,
+        "calmKickDb": 20.5,
+        "detectorByInput": {},
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 8.5,
+        "sensitivity": 7,
+        "showInDock": "editor"
+      },
+      "stored": {
+        "audioInput": null,
+        "brightnessPct": 100,
+        "calmHighDb": 10.5,
+        "calmKickDb": 20.5,
+        "detectorByInput": {},
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 8.5,
+        "sensitivity": 7,
+        "showInDock": "editor"
+      }
+    },
+    {
+      "name": "going_back_restores_the_remembered_values",
+      "saved": {
+        "audioInput": null,
+        "brightnessPct": 100,
+        "calmHighDb": 10.5,
+        "calmKickDb": 20.5,
+        "detectorByInput": {
+          "Mic": {
+            "calmHighDb": 15.5,
+            "calmKickDb": 12.5,
+            "riserDb": 3.5,
+            "sensitivity": 3
+          }
+        },
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 8.5,
+        "sensitivity": 7,
+        "showInDock": "editor"
+      },
+      "sent": {
+        "audioInput": null,
+        "brightnessPct": 100,
+        "calmHighDb": 15.5,
+        "calmKickDb": 12.5,
+        "detectorByInput": {
+          "": {
+            "calmHighDb": 10.5,
+            "calmKickDb": 20.5,
+            "riserDb": 8.5,
+            "sensitivity": 7
+          }
+        },
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 3.5,
+        "sensitivity": 3,
+        "showInDock": "editor"
+      },
+      "stored": {
+        "audioInput": "Mic",
+        "brightnessPct": 100,
+        "calmHighDb": 15.5,
+        "calmKickDb": 12.5,
+        "detectorByInput": {
+          "": {
+            "calmHighDb": 10.5,
+            "calmKickDb": 20.5,
+            "riserDb": 8.5,
+            "sensitivity": 7
+          }
+        },
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 3.5,
+        "sensitivity": 3,
+        "showInDock": "editor"
+      }
+    },
+    {
+      "name": "the_uis_map_is_ignored",
+      "saved": {
+        "audioInput": "Mic",
+        "brightnessPct": 100,
+        "calmHighDb": 15.5,
+        "calmKickDb": 12.5,
+        "detectorByInput": {
+          "": {
+            "calmHighDb": 10.5,
+            "calmKickDb": 20.5,
+            "riserDb": 8.5,
+            "sensitivity": 7
+          }
+        },
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 3.5,
+        "sensitivity": 3,
+        "showInDock": "editor"
+      },
+      "sent": {
+        "audioInput": "Mic",
+        "brightnessPct": 100,
+        "calmHighDb": 15.5,
+        "calmKickDb": 12.5,
+        "detectorByInput": {
+          "Other": {
+            "calmHighDb": 15.5,
+            "calmKickDb": 12.5,
+            "riserDb": 3.5,
+            "sensitivity": 3
+          }
+        },
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 3.5,
+        "sensitivity": 3,
+        "showInDock": "editor"
+      },
+      "stored": {
+        "audioInput": "Mic",
+        "brightnessPct": 100,
+        "calmHighDb": 15.5,
+        "calmKickDb": 12.5,
+        "detectorByInput": {
+          "": {
+            "calmHighDb": 10.5,
+            "calmKickDb": 20.5,
+            "riserDb": 8.5,
+            "sensitivity": 7
+          }
+        },
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 3.5,
+        "sensitivity": 3,
+        "showInDock": "editor"
+      }
+    }
+  ]
+}

@@ -406,7 +406,7 @@ impl AppState {
 
     /// Validates, assigns ids to new entries, persists, then swaps. Any failure keeps the previous
     /// library on disk and in memory; messages never echo the input.
-    fn save_library(&self, mut new: Library) -> Result<Library, String> {
+    pub(crate) fn save_library(&self, mut new: Library) -> Result<Library, String> {
         let mut current = lock(&self.library);
         // The editor never moves the live selection; only the popover does.
         new.active_set = current.active_set;
@@ -437,7 +437,7 @@ impl AppState {
         lock(&self.settings).clone()
     }
 
-    fn save_settings(&self, new: Settings) -> Result<Settings, String> {
+    pub(crate) fn save_settings(&self, new: Settings) -> Result<Settings, String> {
         // The lock spans swap and write so a concurrent save cannot interleave.
         Self::persist(self, &mut lock(&self.settings), new)
     }
