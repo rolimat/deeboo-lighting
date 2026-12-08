@@ -1,12 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
 import { render } from "preact";
-import type { Library } from "../api";
-
-vi.mock("../api", () => ({
-  api: { getLibrary: vi.fn(), saveLibrary: vi.fn() },
-}));
-import { api } from "../api";
+import { api, type Library } from "../api";
+import { useFake } from "../../fake/vitest";
 import { useLibrary } from "./library";
 
 const lib0: Library = {
@@ -20,6 +16,8 @@ const lib0: Library = {
 };
 const piece = (x: number) => ({ x, y: 0, angle: 0 as const, len: 1 as const });
 
+const f = useFake(api, () => ({ library: lib0 }));
+
 let h: ReturnType<typeof useLibrary>;
 function Probe() {
   h = useLibrary();
@@ -30,8 +28,6 @@ const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeA
 let roots: HTMLElement[] = [];
 beforeEach(async () => {
   vi.useFakeTimers();
-  vi.mocked(api.getLibrary).mockResolvedValue(lib0);
-  vi.mocked(api.saveLibrary).mockImplementation(async (l) => l);
   const root = document.createElement("div");
   roots.push(root);
   await act(async () => render(<Probe />, root));
@@ -41,7 +37,6 @@ afterEach(async () => {
   await act(async () => roots.forEach((r) => render(null, r)));
   roots = [];
   vi.useRealTimers();
-  vi.resetAllMocks();
 });
 
 const addPiece = (x: number) => () =>
@@ -119,13 +114,9 @@ it("undo_after_a_save_resends_saved_ids_not_temporary_ones", async () => {
     contraste: { h: 0, s: 0, v: 0 },
     suave: { h: 0, s: 0, v: 0 },
   };
-  vi.mocked(api.getLibrary).mockResolvedValue({ ...lib0, palettes: [[1, pal]] });
+  f.fake.state.library = { ...lib0, palettes: [[1, pal]] };
   await act(async () => render(<Probe />, document.createElement("div")));
   await tick(0);
-  vi.mocked(api.saveLibrary).mockImplementation(async (l) => ({
-    ...l,
-    palettes: l.palettes.map(([i, p]) => [i === 1_000_001 ? 2 : i, p]),
-  }));
   await act(async () => h.edit((l) => ({ ...l, palettes: [...l.palettes, [1_000_001, pal]] })));
   await act(async () => h.edit((l) => ({ ...l, shape: { pieces: [piece(1)] } })));
   await tick(400); // saved: the new palette is now id 2
