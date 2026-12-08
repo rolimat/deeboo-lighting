@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { api as popoverApi } from "./api";
 import { api as editorApi } from "./editor/api";
+import { COMMAND_NAMES } from "./fake/backend";
 import { backend } from "./ipc";
 
 // Not `new URL(.., import.meta.url)` inline: Vite would rewrite that into an asset import.
@@ -63,5 +64,11 @@ describe("ipc", () => {
       .filter(([, src]) => String(src).includes("@tauri-apps/api"))
       .map(([path]) => path.replace("./", ""));
     expect(found).toEqual(["ipc.ts"]);
+  });
+
+  it("the_command_table_is_exactly_the_two_capabilities", () => {
+    expect([...COMMAND_NAMES].sort()).toEqual(
+      [...new Set([...allowed("popover.json"), ...allowed("editor.json")])].sort(),
+    );
   });
 });

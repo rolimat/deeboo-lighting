@@ -1,0 +1,208 @@
+import type { Backend, Commands, Events } from "../ipc";
+import { PATTERNS } from "../wire";
+import type { Library, MomentName, Piece, Selection, Settings, Status, WizardState } from "../wire";
+import {
+  defaultAudioInputs,
+  defaultLibrary,
+  defaultMidiSources,
+  defaultSettings,
+  defaultStatus,
+  defaultWizard,
+  gen,
+} from "./defaults";
+
+/** Carried by every fake as `marker`, so a build check can grep `ui/dist` for it like the mocks' markers. */
+export const FAKE_MARKER = "__DEEBOO_FAKE_BACKEND__";
+
+export interface FakeState {
+  settings: Settings;
+  library: Library;
+  status: Status;
+  wizard: WizardState;
+  midiSources: string[];
+  audioInputs: string[];
+}
+
+type Handler<K extends keyof Commands> = (
+  args: Commands[K]["args"],
+  state: FakeState,
+) => Commands[K]["result"] | Promise<Commands[K]["result"]>;
+
+export interface FakeBackend extends Backend {
+  readonly marker: typeof FAKE_MARKER;
+  state: FakeState;
+  /** Arguments of every call of `cmd`, oldest first. `wizard_start` is stored without its code. */
+  calls<K extends keyof Commands>(cmd: K): Commands[K]["args"][];
+  /** Replaces one handler for this fake only. */
+  on<K extends keyof Commands>(cmd: K, handler: Handler<K>): void;
+  emit<E extends keyof Events>(event: E, payload: Events[E]): void;
+}
+
+const none = () => undefined;
+
+/** What the popover shows for the library's live set and pin (the first palette stands in for Auto). */
+function selectionOf(lib: Library): Selection {
+  const set = lib.sets.find((s) => s.id === lib.activeSet);
+  const id = lib.activePalette ?? set?.palettes[0];
+  const palette = lib.palettes.find(([p]) => p === id)?.[1] ?? lib.palettes[0]?.[1];
+  return {
+    set: set?.name ?? "",
+    setId: lib.activeSet,
+    paletteAuto: lib.activePalette === null,
+    palette: {
+      name: palette?.name ?? "",
+      colours: palette
+        ? [palette.principal, palette.contraste, palette.suave]
+        : [
+            { h: 0, s: 0, v: 0 },
+            { h: 0, s: 0, v: 0 },
+            { h: 0, s: 0, v: 0 },
+          ],
+    },
+  };
+}
+
+/** The live selection moved: the library's pin must belong to the live set, and the status follows. */
+function reselect(s: FakeState): Selection {
+  const set = s.library.sets.find((x) => x.id === s.library.activeSet);
+  const pin = s.library.activePalette;
+  if (pin !== null && !set?.palettes.includes(pin)) s.library.activePalette = null;
+  s.status.selection = selectionOf(s.library);
+  return structuredClone(s.status.selection);
+}
+
+const wrap = (n: number, len: number) => ((n % len) + len) % len;
+
+/** Sequence of a moment's flavour for the canned previews and patterns. */
+const cannedSequence = (name: string, moment: MomentName) =>
+  gen(name, moment, 2, (s, h) =>
+    moment === "buildUp"
+      ? h % 2 === 0
+        ? "white"
+        : "off"
+      : s === Math.floor(h / 2) % 8
+        ? "principal"
+        : "off",
+  );
+
+const table: { [K in keyof Commands]: Handler<K> } = {
+  get_status: (_, s) => s.status,
+  popover_visible: none,
+  get_settings: (_, s) => s.settings,
+  get_library: (_, s) => s.library,
+  // Ids are renumbered by the next task; for now the library is stored as sent.
+  save_library: ({ library }, s) => (s.library = library),
+  select_set: ({ delta }, s) => {
+    const at = Math.max(
+      0,
+      s.library.sets.findIndex((x) => x.id === s.library.activeSet),
+    );
+    const next = s.library.sets[wrap(at + delta, s.library.sets.length)];
+    if (next) s.library.activeSet = next.id;
+    return reselect(s);
+  },
+  select_palette: ({ delta }, s) => {
+    // Auto sits at both ends of the wrap: Auto, p1 .. pn, Auto.
+    const set = s.library.sets.find((x) => x.id === s.library.activeSet);
+    const ring = [null, ...(set?.palettes ?? [])];
+    const at = Math.max(0, ring.indexOf(s.library.activePalette));
+    s.library.activePalette = ring[wrap(at + delta, ring.length)] ?? null;
+    return reselect(s);
+  },
+  set_live_set: ({ id }, s) => {
+    s.library.activeSet = id;
+    return reselect(s);
+  },
+  pattern_sequence: ({ pattern }) => {
+    const moment = (Object.keys(PATTERNS) as MomentName[]).find((m) =>
+      PATTERNS[m].some(([p]) => p === pattern),
+    );
+    return cannedSequence(pattern, moment ?? "rhythm");
+  },
+  save_settings: ({ settings }, s) => (s.settings = settings),
+  list_midi_sources: (_, s) => s.midiSources,
+  list_audio_inputs: (_, s) => s.audioInputs,
+  ui_command: ({ cmd }, s) => {
+    if (cmd.kind === "lights") s.status.lightsOn = cmd.on;
+    else if (cmd.kind === "force") [s.status.moment, s.status.auto] = [cmd.moment, false];
+    else s.status.auto = true;
+  },
+  quit: none,
+  open_editor: none,
+  wizard_start: none,
+  wizard_choose: none,
+  wizard_retry: none,
+  wizard_state: (_, s) => s.wizard,
+  wizard_cancel: none,
+  strip_identify: none,
+  identify_segment: none,
+  wizard_save: none,
+  set_wired_segments: ({ n }, s) => {
+    const pieces = s.library.shape.pieces;
+    pieces.length = Math.min(pieces.length, n);
+    while (pieces.length < n) {
+      // Continues the row after the last piece, like Rust's with_wired (which also clamps to the grid).
+      const last: Piece = pieces.at(-1) ?? { x: 0, y: 0, angle: 0, len: 1 };
+      const rad = (last.angle * Math.PI) / 180;
+      const step = Math.max(1, last.len);
+      pieces.push({
+        ...last,
+        x: Math.max(0, last.x + Math.round(Math.cos(rad)) * step),
+        y: Math.max(0, last.y + Math.round(Math.sin(rad)) * step),
+      });
+    }
+    return s.library;
+  },
+  message_counts: ({ sequence }) => sequence.steps.map(() => 1),
+  preview_generated: ({ moment }) => cannedSequence("Generated", moment),
+  preview_palette: none,
+  preview_sequence: none,
+  calibrate_latency: none,
+  detection_watch: none,
+  set_detection_thresholds: ({ thresholds }, s) => (s.settings = { ...s.settings, ...thresholds }),
+};
+
+export const COMMAND_NAMES = Object.keys(table) as (keyof Commands)[];
+
+/** A fresh, independent in-memory backend; `seed` fields replace the defaults (all deep-copied). */
+export function createFakeBackend(seed: Partial<FakeState> = {}): FakeBackend {
+  const state: FakeState = structuredClone({
+    settings: defaultSettings(),
+    library: defaultLibrary(),
+    status: defaultStatus(),
+    wizard: defaultWizard(),
+    midiSources: defaultMidiSources(),
+    audioInputs: defaultAudioInputs(),
+    ...seed,
+  });
+  const overrides = new Map<string, (args: never, state: FakeState) => unknown>();
+  const log = new Map<string, unknown[]>();
+  const listeners = new Map<string, Set<(p: never) => void>>();
+
+  return {
+    marker: FAKE_MARKER,
+    state,
+    async invoke(cmd, args) {
+      if (!Object.hasOwn(table, cmd)) return Promise.reject(`unknown command: ${String(cmd)}`);
+      // The User Code is a secret: it is never stored, so no test output or snapshot can show it.
+      const kept = cmd === "wizard_start" ? { userCode: "" } : structuredClone(args);
+      log.set(cmd, [...(log.get(cmd) ?? []), kept]);
+      const handler: (a: never, st: FakeState) => unknown = overrides.get(cmd) ?? table[cmd];
+      return structuredClone(await handler(args as never, state)) as Commands[typeof cmd]["result"];
+    },
+    listen(event, cb) {
+      const set = listeners.get(event) ?? new Set();
+      listeners.set(event, set);
+      set.add(cb);
+      return Promise.resolve(() => void set.delete(cb));
+    },
+    resizeWindow: () => Promise.resolve(),
+    calls: (cmd) => (log.get(cmd) ?? []) as never,
+    on(cmd, handler) {
+      overrides.set(cmd, handler);
+    },
+    emit(event, payload) {
+      for (const cb of [...(listeners.get(event) ?? [])]) cb(payload as never);
+    },
+  };
+}
