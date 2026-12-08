@@ -27,6 +27,7 @@ const dev = (id: string, supported = true): DeviceDto => ({
   product: "P",
   online: true,
   supported,
+  reason: null,
 });
 
 let push: (s: WizardState) => void = () => {};

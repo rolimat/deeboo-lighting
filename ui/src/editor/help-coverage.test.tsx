@@ -55,7 +55,14 @@ it("every_control_in_the_connection_steps_has_hover_help", async () => {
     render(<Wizard />, root);
     await tick();
   });
-  const device = { id: "a", name: "Strip", product: "P", online: true, supported: true };
+  const device = {
+    id: "a",
+    name: "Strip",
+    product: "P",
+    online: true,
+    supported: true,
+    reason: null,
+  };
   const states: WizardState[] = [
     { kind: "idle" },
     { kind: "chooseStrip", devices: [device, { ...device, id: "b", supported: false }] },

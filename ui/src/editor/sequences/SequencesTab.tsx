@@ -1,6 +1,6 @@
 import { DRAG_TYPE } from "../drag";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { api, type Library, type PatternName, type Sequence } from "../api";
+import { api, type Library, type PatternName, type Role, type Sequence } from "../api";
 import type { MomentName } from "../../api";
 import { Icon } from "../../icons/Icon";
 import type { IconName } from "../../icons";
@@ -30,47 +30,8 @@ const MOMENTS: [MomentName, "rhythm" | "calm" | "buildup", IconName, string][] =
   ["calm", "calm", "calm", "Calm"],
   ["buildUp", "buildup", "buildup", "Build-up"],
 ];
-export const PATTERNS: Record<MomentName, [PatternName, string][]> = {
-  rhythm: [
-    ["crossPairs", "Cross pairs"],
-    ["colourAndDark", "Colour and dark"],
-    ["whiteBackbeat", "White backbeat"],
-    ["outsideIn", "Outside in"],
-    ["halvesBlink", "Halves blink"],
-    ["crossPairsWhiteBackbeat", "Cross pairs + white backbeat"],
-    ["colourDarkWhite", "Colour, dark, white"],
-    ["outsideInWithDark", "Outside in, with dark"],
-    ["mirrorWithWhite", "Mirror with white"],
-    ["colourAndDarkTwoBars", "Colour and dark, two bars"],
-    ["everyOtherBeat", "Every other beat"],
-    ["halvesWhiteBackbeat", "Halves + white backbeat"],
-    ["outsideInTwoBars", "Outside in, two bars"],
-    ["crossPairsWhiteTurnaround", "Cross pairs, white turnaround"],
-    ["endsCentreAllDark", "Ends, centre, all, dark"],
-  ],
-  calm: [
-    ["washAndSoften", "Wash and soften"],
-    ["endsWhiteThenWash", "Ends white, then wash"],
-    ["slowFadeToDark", "Slow fade to dark"],
-    ["colourAndWhite", "Colour and white"],
-    ["centreToEnds", "Centre to ends"],
-    ["colourCycle", "Colour cycle"],
-    ["fadeAndReturn", "Fade and return"],
-    ["slowWhiteBreath", "Slow white breath"],
-    ["longWash", "Long wash"],
-    ["whiteEndsSlowly", "White ends, slowly"],
-  ],
-  buildUp: [
-    ["strobe", "Strobe"],
-    ["converge", "Converge"],
-    ["colourStrobe", "Colour strobe"],
-    ["oddEvenStrobe", "Odd / even strobe"],
-    ["convergeThenStrobe", "Converge, then strobe"],
-    ["halves", "Halves"],
-    ["oddEvenThenStrobe", "Odd / even, then strobe"],
-    ["fourPartChase", "Four-part chase"],
-  ],
-};
+export { PATTERNS } from "../../wire";
+import { PATTERNS } from "../../wire";
 
 export type Sel =
   { k: "seq"; id: number } | { k: "gen"; moment: MomentName; pattern: PatternName | null };
@@ -148,7 +109,7 @@ export function SequencesTab({
     () => store.onRemap((m) => setPreviewId((p) => (p === null ? p : (m.palettes.get(p) ?? p)))),
     [store.onRemap],
   );
-  const [role, setRole] = useState<string>("principal");
+  const [role, setRole] = useState<Role>("principal");
   const [zoom, setZoom] = useState(1);
   const [q, setQ] = useState("");
   const [draft, setDraft] = useState<string | null>(null);
@@ -445,7 +406,7 @@ export function SequencesTab({
           disabled={lib.sequences.length >= MAX_SEQUENCES}
           {...help(H.newSequence)}
           onClick={() => {
-            const off = Array<string>(pieces).fill("off");
+            const off = Array<Role>(pieces).fill("off");
             add({
               name: "New sequence",
               fade: true,

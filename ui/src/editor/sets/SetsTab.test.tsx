@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
 import { render } from "preact";
-import type { Library } from "../api";
+import type { Library, MomentName, Role } from "../api";
 
 vi.mock("../api", () => ({
   api: {
@@ -21,11 +21,11 @@ import { installDropGuard } from "../drag";
 import type { BarActions } from "../sequences/SequencesTab";
 
 const hsv = (h: number) => ({ h, s: 1000, v: 1000 });
-const seq = (name: string, moment: string) => ({
+const seq = (name: string, moment: MomentName) => ({
   name,
   moment,
   fade: true,
-  steps: [{ len: "four", roles: ["principal", "off"] }],
+  steps: [{ len: "four" as const, roles: ["principal", "off"] as Role[] }],
 });
 const ms = (sequences: Library["sets"][number]["rhythm"]["sequences"], bars = 4) => ({
   sequences,
