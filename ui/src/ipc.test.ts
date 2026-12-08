@@ -76,8 +76,7 @@ describe("ipc", () => {
       .filter(([, src]) => /from\s+["'][^"']*\/fake\//.test(String(src)))
       .map(([path]) => path.replace("./", ""))
       .filter((path) => !path.startsWith("fake/"));
-    // renumber-mock.ts goes away in the next PR.
-    expect(found.sort()).toEqual(["editor/mock.ts", "editor/state/renumber-mock.ts", "mock.ts"]);
+    expect(found.sort()).toEqual(["editor/mock.ts", "mock.ts"]);
   });
 
   it("the_command_table_is_exactly_the_two_capabilities", () => {

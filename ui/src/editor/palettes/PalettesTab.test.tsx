@@ -3,18 +3,9 @@ import { act } from "preact/test-utils";
 import { render } from "preact";
 import type { Library } from "../api";
 
-vi.mock("../api", () => ({
-  api: {
-    getLibrary: vi.fn(),
-    saveLibrary: vi.fn(),
-    previewPalette: vi.fn(),
-    getFullStatus: vi.fn(async () => ({ bpm: null, playing: false })),
-    onStatus: vi.fn(async () => () => {}),
-  },
-}));
 import { api } from "../api";
+import { useFake } from "../../fake/vitest";
 import { useLibrary } from "../state/library";
-import { renumbering } from "../state/renumber-mock";
 import { PalettesTab } from "./PalettesTab";
 import type { BarActions } from "../sequences/SequencesTab";
 
@@ -53,6 +44,8 @@ const lib = (): Library => ({
   activeSet: 1,
   activePalette: null,
 });
+
+useFake(api, () => ({ library: lib() }));
 
 let root: HTMLElement;
 let store: ReturnType<typeof useLibrary>;
@@ -129,14 +122,10 @@ beforeEach(() => {
   root = document.createElement("div");
   document.body.append(root);
   actions = null;
-  vi.mocked(api.getLibrary).mockResolvedValue(lib());
-  vi.mocked(api.saveLibrary).mockImplementation(async (l) => l);
-  vi.mocked(api.previewPalette).mockResolvedValue(undefined);
 });
 afterEach(async () => {
   await act(async () => render(null, root));
   root.remove();
-  vi.clearAllMocks();
 });
 
 it("wheel_maps_hue_and_saturation", async () => {
@@ -270,7 +259,6 @@ it("new_palette_is_pastel", async () => {
 });
 
 it("a_duplicate_stays_selected_after_renumbering_and_recolour_edits_it", async () => {
-  vi.mocked(api.saveLibrary).mockImplementation(renumbering(lib()));
   await mount();
   await act(() => void actions?.onDuplicate?.());
   await act(async () => void (await new Promise((r) => setTimeout(r, 600))));
