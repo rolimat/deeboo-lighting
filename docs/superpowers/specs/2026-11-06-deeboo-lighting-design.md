@@ -142,6 +142,9 @@ El blanco es `S=0, V=1000` y se ve blanco.
   **estados intermedios y orden alterado**. Por tanto, hay que espaciar los mensajes.
 - Latencia: la tira acusa recibo en ~100 ms y devuelve el nuevo estado en ~400 ms. **No se ha medido** cuándo se ve el
   cambio.
+- Blanco y apagado alternos en toda la tira (medido el 2026-12-08): aplica los 12 cambios de 12 cada 240, 300, 400 y
+  500 ms, y devuelve cada estado 270–390 ms después del envío. Cada 125 y 180 ms informa de menos cambios (4 y 7 de 12),
+  aunque a la vista aplica más.
 - El ping ICMP tarda 1–2 s por el ahorro de energía del wifi, pero no afecta a la conexión TCP.
 
 ### 5.5 Obtención de la key: login con Smart Life por QR
@@ -322,7 +325,9 @@ manda sobre esta sección):
 4. **Sin retrasos acumulados:** si los mensajes de un paso no caben antes del siguiente, se descarta lo pendiente y se
    salta al estado del paso nuevo.
 5. **Compensación de latencia:** los envíos se adelantan respecto al beat, porque el clock permite saber cuándo cae el
-   siguiente. Ajuste avanzado en ms, con un valor inicial a calibrar en la prueba de aceptación.
+   siguiente. Ajuste avanzado en ms, con un valor inicial a calibrar en la prueba de aceptación. El adelanto real nunca
+   baja de 20 ms (un tick a 125 BPM): con 0 ms el envío coincidía con el medio beat siguiente, que lo descartaba
+   antes de salir, y la tira no cambiaba nunca.
 6. El editor **avisa** en las columnas de la rejilla cuyo paso necesita más de un mensaje ("se verá en dos tiempos").
 
 ### 6.6 Luces / Apagar y reposo

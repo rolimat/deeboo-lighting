@@ -18,10 +18,14 @@ struct Sim {
 
 impl Sim {
     fn new(tick_us: u64) -> Self {
+        Self::with_lead(tick_us, LEAD)
+    }
+
+    fn with_lead(tick_us: u64, lead_us: u64) -> Self {
         let e = Engine::new(EngineConfig {
             segments: 4,
             phrase: PhraseBars::Four,
-            lead_us: LEAD,
+            lead_us,
             brightness_pct: 100,
             lights_on: true,
         });
@@ -74,6 +78,16 @@ impl Sim {
         for _ in 0..n {
             self.deadlines_until(self.now);
             self.byte(0xF8, detect);
+            let next = self.now + self.tick_us;
+            self.deadlines_until(next - 1);
+            self.now = next;
+        }
+    }
+
+    /// Like `ticks`, but each tick is handled before a deadline due at the same instant.
+    fn ticks_first(&mut self, n: u64) {
+        for _ in 0..n {
+            self.byte(0xF8, &mut none);
             let next = self.now + self.tick_us;
             self.deadlines_until(next - 1);
             self.now = next;
@@ -1145,6 +1159,23 @@ fn calibrate_flashes_on_beats_and_restores_show() {
         "the show is back"
     );
     assert!(s.sends.len() > mark, "and it paints");
+}
+
+#[test]
+fn zero_lead_still_flashes_when_the_tick_beats_the_deadline() {
+    let mut s = Sim::with_lead(20_000, 0);
+    s.start();
+    let out = s.e.calibrate(s.now, true);
+    s.record(s.now, out);
+    let mark = s.sends.len();
+    s.ticks_first(24 * 6);
+    let sent = &s.sends[mark..];
+    let white = sent.iter().filter(|(_, c)| is_white(c)).count();
+    let dark = sent
+        .iter()
+        .filter(|(_, c)| matches!(c, PaintCommand::Eraser { .. }))
+        .count();
+    assert!(white >= 4 && dark >= 4, "{sent:?}");
 }
 
 #[test]
