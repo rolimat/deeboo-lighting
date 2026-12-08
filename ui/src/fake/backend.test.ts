@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Status } from "../wire";
+import type { Library, Settings, Status } from "../wire";
 import { COMMAND_NAMES, createFakeBackend, FAKE_MARKER } from "./backend";
+import fixture from "./behaviour-fixture.json";
 import { defaultSettings } from "./defaults";
 
 describe("fake backend", () => {
@@ -152,4 +153,24 @@ describe("fake backend", () => {
     f.emit("midi-sources", sent);
     expect(got[0]).not.toBe(sent);
   });
+});
+
+// behaviour-fixture.json is written by Rust (wire.rs) from the real commands; the fake must agree.
+describe("fake backend behaves like the Rust commands", () => {
+  for (const c of fixture.saveLibrary)
+    it(`save_library_${c.name}`, async () => {
+      const f = createFakeBackend({ library: c.stored as unknown as Library });
+      expect(await f.invoke("save_library", { library: c.sent as unknown as Library })).toEqual(
+        c.saved,
+      );
+    });
+
+  for (const c of fixture.saveSettings)
+    it(`save_settings_${c.name}`, async () => {
+      const f = createFakeBackend({ settings: c.stored as unknown as Settings });
+      expect(await f.invoke("save_settings", { settings: c.sent as unknown as Settings })).toEqual(
+        c.saved,
+      );
+      expect(await f.invoke("get_settings", {})).toEqual(c.saved);
+    });
 });

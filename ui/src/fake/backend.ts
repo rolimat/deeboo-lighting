@@ -1,6 +1,16 @@
 import type { Backend, Commands, Events } from "../ipc";
+import { remapLibrary, type IdMap } from "../editor/state/ids";
 import { PATTERNS } from "../wire";
-import type { Library, MomentName, Piece, Selection, Settings, Status, WizardState } from "../wire";
+import type {
+  DetectorConfig,
+  Library,
+  MomentName,
+  Piece,
+  Selection,
+  Settings,
+  Status,
+  WizardState,
+} from "../wire";
 import {
   defaultAudioInputs,
   defaultLibrary,
@@ -71,6 +81,71 @@ function reselect(s: FakeState): Selection {
   return structuredClone(s.status.selection);
 }
 
+/** Rust's `assign_ids`: an id the stored library lacks is the editor's handle for a new entry and becomes max+1 per kind. */
+export function assignIds(stored: Library, sent: Library): Library {
+  const assign = <T>(known: number[], items: T[], id: (t: T) => number) => {
+    let next = Math.max(0, ...known) + 1;
+    const m = new Map<number, number>();
+    for (const t of items) if (!known.includes(id(t))) m.set(id(t), next++);
+    return m;
+  };
+  const map: IdMap = {
+    sets: assign(
+      stored.sets.map((x) => x.id),
+      sent.sets,
+      (x) => x.id,
+    ),
+    palettes: assign(
+      stored.palettes.map((x) => x[0]),
+      sent.palettes,
+      (x) => x[0],
+    ),
+    sequences: assign(
+      stored.sequences.map((x) => x[0]),
+      sent.sequences,
+      (x) => x[0],
+    ),
+  };
+  return remapLibrary(sent, map);
+}
+
+/** Rust's `save_library`: the live selection is the stored one (the popover moves it), made valid again. */
+function saveLibrary(stored: Library, sent: Library): Library {
+  const lib = { ...sent, activeSet: stored.activeSet, activePalette: stored.activePalette };
+  const first = lib.sets[0];
+  if (!lib.sets.some((x) => x.id === lib.activeSet) && first) lib.activeSet = first.id;
+  const pin = lib.activePalette;
+  if (pin !== null && !lib.sets.find((x) => x.id === lib.activeSet)?.palettes.includes(pin))
+    lib.activePalette = null;
+  return assignIds(stored, lib);
+}
+
+/** Rust's `DetectorConfig::default`, pinned by the behaviour fixture. */
+const DETECTOR_DEFAULTS: DetectorConfig = {
+  sensitivity: 5,
+  calmKickDb: 16,
+  calmHighDb: 12,
+  riserDb: 5,
+};
+
+const detectorOf = (v: Settings): DetectorConfig => ({
+  sensitivity: v.sensitivity,
+  calmKickDb: v.calmKickDb,
+  calmHighDb: v.calmHighDb,
+  riserDb: v.riserDb,
+});
+
+/** Rust's `switch_input` (without its 16-input cap, which no fixture case reaches). */
+function saveSettings(stored: Settings, sent: Settings): Settings {
+  const map = { ...stored.detectorByInput };
+  if (sent.audioInput === stored.audioInput) return { ...sent, detectorByInput: map };
+  map[stored.audioInput ?? ""] = detectorOf(stored);
+  const key = sent.audioInput ?? "";
+  const back = map[key] ?? DETECTOR_DEFAULTS;
+  const rest = Object.fromEntries(Object.entries(map).filter(([k]) => k !== key));
+  return { ...sent, ...back, detectorByInput: rest };
+}
+
 const wrap = (n: number, len: number) => ((n % len) + len) % len;
 
 /** Sequence of a moment's flavour for the canned previews and patterns. */
@@ -90,8 +165,7 @@ const table: { [K in keyof Commands]: Handler<K> } = {
   popover_visible: none,
   get_settings: (_, s) => s.settings,
   get_library: (_, s) => s.library,
-  // Ids are renumbered by the next task; for now the library is stored as sent.
-  save_library: ({ library }, s) => (s.library = library),
+  save_library: ({ library }, s) => (s.library = saveLibrary(s.library, library)),
   select_set: ({ delta }, s) => {
     const at = Math.max(
       0,
@@ -119,7 +193,7 @@ const table: { [K in keyof Commands]: Handler<K> } = {
     );
     return cannedSequence(pattern, moment ?? "rhythm");
   },
-  save_settings: ({ settings }, s) => (s.settings = settings),
+  save_settings: ({ settings }, s) => (s.settings = saveSettings(s.settings, settings)),
   list_midi_sources: (_, s) => s.midiSources,
   list_audio_inputs: (_, s) => s.audioInputs,
   ui_command: ({ cmd }, s) => {
