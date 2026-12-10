@@ -287,8 +287,9 @@ impl Engine {
         status: u8,
         detect: impl FnOnce(Option<Position>) -> Option<Moment>,
     ) -> Vec<PaintCommand> {
-        // A tick's pulse replans, so what is already due must go out first; Start and Stop drop it.
-        let mut out = if status == 0xF8 {
+        // A tick's pulse replans, so what is already due must go out first; Stop drops it, and so
+        // does the tick that starts the show (its pulse replans the new show from scratch).
+        let mut out = if status == 0xF8 && !self.clock.starts_on_next_tick() {
             self.sched.due(now_us)
         } else {
             vec![]
