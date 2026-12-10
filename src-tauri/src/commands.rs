@@ -470,6 +470,17 @@ impl AppState {
         Ok(new)
     }
 
+    /// Saves the lights switch and tells the engine under the same settings lock, so the saved
+    /// value and the engine's cannot disagree; a full queue delays the news, never fails it.
+    fn set_lights(&self, on: bool) -> Result<(), String> {
+        let mut cur = lock(&self.settings);
+        let mut new = cur.clone();
+        new.lights_on = on;
+        Self::persist(self, &mut cur, new)?;
+        self.deliver(Input::Ui(UiCommand::Lights(on)));
+        Ok(())
+    }
+
     /// The engine picked the only MIDI source by itself: keep it (a failed save is logged by
     /// `save_settings`; the choice still holds until restart).
     pub fn remember_midi_source(&self, name: &str) {
@@ -921,10 +932,10 @@ pub async fn list_audio_inputs() -> Result<Vec<String>, String> {
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)] // tauri::State is passed by value by the macro
 pub fn ui_command(state: tauri::State<'_, AppState>, cmd: UiCommandDto) -> Result<(), String> {
-    if let UiCommandDto::Lights { on } = cmd {
-        state.save_settings_with(|s| s.lights_on = on)?;
+    match cmd {
+        UiCommandDto::Lights { on } => state.set_lights(on),
+        other => state.send(Input::Ui(other.into())),
     }
-    state.send(Input::Ui(cmd.into()))
 }
 
 /// Pushes wizard states to the editor window only.
@@ -1932,6 +1943,39 @@ mod tests {
             done: std::sync::mpsc::sync_channel(1).1,
         });
         (state, rx)
+    }
+
+    #[test]
+    fn switching_the_lights_is_saved_and_reaches_a_busy_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, rx) = full_queue();
+        state.init_settings(dir.path().join("settings.json"));
+        let on = !state.settings().lights_on;
+        state.set_lights(on).expect("saved");
+        assert_eq!(
+            settings::load(&dir.path().join("settings.json")).lights_on,
+            on
+        );
+        assert!(matches!(rx.recv(), Ok(Input::PopoverShown)));
+        let got: Vec<Input> = (0..2)
+            .map(|_| rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap())
+            .collect();
+        assert!(
+            got.iter()
+                .any(|i| matches!(i, Input::Ui(UiCommand::Lights(o)) if *o == on))
+        );
+    }
+
+    #[test]
+    fn a_failed_lights_save_does_not_switch_the_lights() {
+        let state = AppState::default(); // no settings path: `persist` fails
+        let (tx, rx) = std::sync::mpsc::sync_channel(4);
+        state.set_runtime(RuntimeHandle {
+            tx,
+            done: std::sync::mpsc::sync_channel(1).1,
+        });
+        assert!(state.set_lights(false).is_err());
+        assert!(rx.try_recv().is_err());
     }
 
     fn settings_state(
