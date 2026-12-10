@@ -162,6 +162,12 @@ impl ClockTracker {
         Some((self.mean_interval_us()? * 12.0).round() as u64)
     }
 
+    /// True when the next tick starts (or restarts) the count instead of continuing it.
+    #[must_use]
+    pub fn starts_on_next_tick(&self) -> bool {
+        !self.running || self.armed
+    }
+
     #[must_use]
     pub fn running(&self) -> bool {
         self.running
@@ -206,7 +212,7 @@ impl ClockTracker {
             self.ring_next = (self.ring_next + 1) % RING;
             self.ring_len = (self.ring_len + 1).min(RING);
         }
-        if !self.running || self.armed {
+        if self.starts_on_next_tick() {
             self.tick = 0;
             self.armed = false;
             self.running = true;

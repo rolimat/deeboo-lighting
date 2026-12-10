@@ -55,7 +55,7 @@ White is `S=0, V=1000`.
 - The strip acks in ~100 ms and reports new state in ~400 ms; when the change becomes visible is NOT measured.
 - Whole-strip white / off (2026-12-08): every change applied at 240-500 ms spacing, state reported 270-390 ms after the send; at 125 and 180 ms it reported 4 and 7 of 12.
 - The strip task keeps `MESSAGE_GAP` (125 ms) before every write on the app's connection (paints, tail park, identify) through `Spaced`; the scheduler plans show paints with the same value. The engine sends no paints while an identify flash shows; `Core::after` repaints the scene when it ends; a Lights command ends the flash at once.
-- `Scheduler::plan` sends at least `MIN_LEAD_US` (20 ms) before the step even with lead 0: a send at the next half pulse was dropped by that pulse's replan.
+- `Scheduler::plan` sends at least `MIN_LEAD_US` (20 ms) before the step even with lead 0: a send at the next half pulse was dropped by that pulse's replan. The engine raises the lead to one MIDI tick and a quarter at the current tempo (the quarter is margin for clock jitter; below 125 BPM that is more than 20 ms), and `on_midi` sends what is already due before a pulse replans.
 - ICMP ping takes 1-2 s (wifi power saving); TCP is unaffected.
 - Calm fades: one frame per half beat for up to 2 beats, each through `scene::diff` + `Scheduler::plan`; two-colour Build-up steps at 140 BPM rely on the drop rule
 - M (`reported`) comes from the header byte seen when the user paints in Smart Life (the strip does not announce it).

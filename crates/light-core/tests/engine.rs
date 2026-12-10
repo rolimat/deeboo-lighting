@@ -1178,6 +1178,131 @@ fn zero_lead_still_flashes_when_the_tick_beats_the_deadline() {
     assert!(white >= 4 && dark >= 4, "{sent:?}");
 }
 
+type Sends = Vec<(u64, PaintCommand)>;
+
+/// 120 BPM, zero lead, only clock bytes (the runtime skips the timer when a newer tick is queued).
+/// `early_us`: the tick before each pulse arrives that much early. `stop_at`: replace that tick
+/// (a pulse) by a Stop and end the run. `start_at`: replace that tick (a pulse) by a Start.
+/// Returns the base time, the sends, and what the Stop sent.
+fn clock_only_run(
+    early_us: u64,
+    stop_at: Option<u64>,
+    start_at: Option<u64>,
+) -> (u64, Sends, Sends) {
+    let mut s = Sim::with_lead(20_833, 0);
+    s.start();
+    let out = s.e.calibrate(s.now, true);
+    s.record(s.now, out);
+    let base = s.now;
+    let mark = s.sends.len();
+    for i in 0..24 * 6u64 {
+        s.now = base + i * s.tick_us - if i % 12 == 11 { early_us } else { 0 };
+        if stop_at == Some(i) {
+            s.now = base + i * s.tick_us;
+            let before = s.sends.len();
+            s.byte(0xFC, &mut none);
+            return (
+                base,
+                s.sends[mark..before].to_vec(),
+                s.sends[before..].to_vec(),
+            );
+        }
+        s.byte(if start_at == Some(i) { 0xFA } else { 0xF8 }, &mut none);
+    }
+    (base, s.sends[mark..].to_vec(), vec![])
+}
+
+#[test]
+fn a_send_the_last_tick_missed_goes_out_with_the_pulse() {
+    let (_, sent, _) = clock_only_run(8_000, None, None);
+    let white = sent.iter().filter(|(_, c)| is_white(c)).count();
+    let dark = sent
+        .iter()
+        .filter(|(_, c)| matches!(c, PaintCommand::Eraser { .. }))
+        .count();
+    assert!(white >= 4 && dark >= 4, "{sent:?}");
+}
+
+#[test]
+fn at_120_bpm_a_zero_lead_send_goes_out_one_tick_before_its_step() {
+    let (base, sent, _) = clock_only_run(0, None, None);
+    let late: Vec<_> = sent
+        .iter()
+        .filter(|(t, _)| *t >= base + 24 * 20_833)
+        .collect();
+    assert!(late.len() >= 8, "{sent:?}");
+    for (t, c) in late {
+        assert_eq!(
+            (t - base) % (12 * 20_833),
+            11 * 20_833,
+            "{c:?} did not leave at the tick before a pulse"
+        );
+    }
+}
+
+#[test]
+fn at_120_bpm_a_jittery_tick_still_sends_one_tick_before_its_step() {
+    // Same run, but the tick before each pulse is 1 ms early on even beats and 1 ms late on odd.
+    let mut s = Sim::with_lead(20_833, 0);
+    s.start();
+    let out = s.e.calibrate(s.now, true);
+    s.record(s.now, out);
+    let base = s.now;
+    let mark = s.sends.len();
+    for i in 0..24 * 6u64 {
+        let jitter = match (i % 12 == 11, (i / 12) % 2) {
+            (true, 0) => -1_000,
+            (true, _) => 1_000,
+            _ => 0,
+        };
+        s.now = (base + i * s.tick_us).saturating_add_signed(jitter);
+        s.byte(0xF8, &mut none);
+    }
+    let late: Vec<_> = s.sends[mark..]
+        .iter()
+        .filter(|(t, _)| *t >= base + 24 * 20_833)
+        .collect();
+    assert!(late.len() >= 8, "{late:?}");
+    for (t, c) in late {
+        let jitter = if ((t - base) / (12 * 20_833)).is_multiple_of(2) {
+            -1_000
+        } else {
+            1_000
+        };
+        assert_eq!(
+            (t - base).wrapping_add_signed(-jitter) % (12 * 20_833),
+            11 * 20_833,
+            "{c:?} did not leave with the tick before a pulse"
+        );
+    }
+}
+
+#[test]
+fn a_stop_drops_the_old_steps_due_send() {
+    // The step planned at the pulse before is an eraser, due one tick before the Stop (which
+    // arrives on a pulse, after a tick that came early): the Stop discards it unsent.
+    let (base, _, stopped) = clock_only_run(8_000, Some(60), None);
+    let at = base + 60 * 20_833;
+    assert!(
+        stopped
+            .iter()
+            .all(|(t, c)| { *t == at && !matches!(c, PaintCommand::Eraser { .. }) }),
+        "{stopped:?}"
+    );
+}
+
+#[test]
+fn a_start_drops_a_stale_due_send() {
+    // The eraser due at tick 60 - 1 is still pending when the early tick 59 is replaced by a
+    // Start. The first tick after the Start (which starts the count) must not send it.
+    let (base, sent, _) = clock_only_run(8_000, None, Some(59));
+    let at = base + 60 * 20_833;
+    // The new show's first step is the white the strip already shows: nothing to send, and
+    // above all not the stale eraser.
+    let first: Vec<_> = sent.iter().filter(|(t, _)| *t == at).collect();
+    assert!(first.is_empty(), "stale paint leaked: {first:?}");
+}
+
 #[test]
 fn calibrate_without_a_clock_flashes_at_120_bpm() {
     let mut s = sim125();
