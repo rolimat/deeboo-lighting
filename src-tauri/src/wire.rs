@@ -177,7 +177,7 @@ fn fixture_library() -> Library {
 fn library_case(name: &str, stored: &Library, sent: &Library) -> serde_json::Value {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("library.json");
-    crate::library_store::save(&path, stored).unwrap();
+    crate::library_store::save(&path, stored, true).unwrap();
     let state = crate::commands::AppState::default();
     state.init_library(path, 2);
     let saved = state.save_library(sent.clone()).unwrap();

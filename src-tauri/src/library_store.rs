@@ -84,7 +84,7 @@ fn parse(path: &Path, text: &str, phrase_bars: u8) -> Result<Library, String> {
         let backup = sibling(path, suffix);
         // `copy` keeps the file's own permissions, as for every other file of the store.
         let kept = backup.exists() || std::fs::copy(path, &backup).is_ok();
-        if !kept || save(path, &lib).is_err() {
+        if !kept || save(path, &lib, true).is_err() {
             log::warn!("library migrated in memory only: cannot back up or save it");
         }
         return Ok(lib);
@@ -124,11 +124,11 @@ pub fn load(path: &Path, segments: u8, phrase_bars: u8) -> Library {
     })
 }
 
-/// Rotates `.1`..`.5` (the oldest is dropped), then writes tmp + fsync + rename.
+/// Rotates `.1`..`.5` when `rotate` (the oldest is dropped), then writes tmp + fsync + rename.
 ///
 /// # Errors
 /// Returns the I/O (or serialisation) error; the previous file stays in place.
-pub fn save(path: &Path, lib: &Library) -> io::Result<()> {
+pub fn save(path: &Path, lib: &Library, rotate: bool) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -137,7 +137,7 @@ pub fn save(path: &Path, lib: &Library) -> io::Result<()> {
     f.write_all(&serde_json::to_vec(lib)?)?;
     f.sync_all()?;
     drop(f);
-    if path.exists() {
+    if rotate && path.exists() {
         for i in (1..BACKUPS).rev() {
             let from = sibling(path, &format!(".{i}"));
             if from.exists() {
@@ -484,7 +484,7 @@ mod tests {
         lib.sets[0].rhythm.sequences = vec![SeqRef::Id(1)];
         assert_eq!(lib.validate(), Ok(()));
         let (_d, p) = tmp();
-        save(&p, &lib).unwrap();
+        save(&p, &lib, true).unwrap();
         assert!(
             std::fs::metadata(&p).unwrap().len() > 1 << 20,
             "past the old cap"
@@ -533,7 +533,7 @@ mod tests {
     fn missing_loads_builtin_and_valid_other_size_is_kept() {
         let (_d, p) = tmp();
         assert_eq!(load(&p, 4, 8), Library::builtin(4));
-        save(&p, &Library::builtin(6)).unwrap();
+        save(&p, &Library::builtin(6), true).unwrap();
         assert_eq!(load(&p, 10, 8), Library::builtin(6));
     }
 
@@ -547,7 +547,7 @@ mod tests {
             s.palettes = vec![lib.palettes[0].0];
         }
         lib.sets[0].name = "Mine".into();
-        save(&p, &lib).unwrap();
+        save(&p, &lib, true).unwrap();
         assert_eq!(load(&p, 6, 8), lib);
     }
 
@@ -555,7 +555,7 @@ mod tests {
     fn save_rotates_five_backups() {
         let (dir, p) = tmp();
         for n in 1..=8u8 {
-            save(&p, &Library::builtin(n)).unwrap();
+            save(&p, &Library::builtin(n), true).unwrap();
         }
         assert_eq!(load(&p, 1, 8), Library::builtin(8));
         for i in 1..=5u8 {
@@ -571,7 +571,7 @@ mod tests {
     fn save_creates_missing_dir() {
         let (dir, _) = tmp();
         let p = dir.path().join("a/b/library.json");
-        save(&p, &Library::builtin(3)).unwrap();
+        save(&p, &Library::builtin(3), true).unwrap();
         assert_eq!(load(&p, 3, 8), Library::builtin(3));
     }
 
@@ -605,9 +605,29 @@ mod tests {
                 let d = tempfile::tempdir().unwrap();
                 let p = d.path().join("library.json");
                 let lib = Library::builtin(segments);
-                save(&p, &lib).unwrap();
+                save(&p, &lib, true).unwrap();
                 prop_assert_eq!(load(&p, segments, 8), lib);
             }
         }
+    }
+
+    #[test]
+    fn a_save_without_rotation_leaves_the_backups_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.json");
+        let mut lib = seeded_builtin(10);
+        save(&path, &lib, true).unwrap();
+        save(&path, &lib, true).unwrap(); // makes `.1`
+        let backup = std::fs::read(sibling(&path, ".1")).unwrap();
+        lib.active_palette = None;
+        lib.active_set = lib.sets.last().unwrap().id;
+        save(&path, &lib, false).unwrap();
+        assert_eq!(std::fs::read(sibling(&path, ".1")).unwrap(), backup);
+        assert!(!sibling(&path, ".2").exists());
+        assert_eq!(
+            load(&path, 10, 8).active_set,
+            lib.active_set,
+            "still written"
+        );
     }
 }
