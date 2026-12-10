@@ -1,4 +1,5 @@
 //! IPC commands. The TypeScript side of every DTO here is generated into `ui/src/wire.ts` by `src-tauri/src/wire.rs`.
+//! Saving and telling the engine is one step inside `AppState` (`persist`, `save_into`); commands never send saved data themselves.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TrySendError;
@@ -451,6 +452,8 @@ impl AppState {
         Self::persist(self, &mut cur, new)
     }
 
+    /// Validates, writes, swaps, then tells the engine; all under the caller's settings lock, so
+    /// the engine hears saves in the order they were made.
     fn persist(&self, cur: &mut Settings, mut new: Settings) -> Result<Settings, String> {
         new.round_thresholds();
         new.validate()?;
@@ -463,6 +466,7 @@ impl AppState {
             "settings not saved".to_string()
         })?;
         *cur = new.clone();
+        self.deliver(Input::Settings(new.clone()));
         Ok(new)
     }
 
@@ -619,7 +623,6 @@ pub fn save_settings(
 ) -> Result<Settings, String> {
     let saved = state.save_settings(settings)?;
     crate::editor_window::apply_dock(&app, app.get_webview_window("editor").is_some());
-    state.send(Input::Settings(saved.clone()))?;
     Ok(saved)
 }
 
@@ -640,9 +643,7 @@ pub fn set_detection_thresholds(
     state: tauri::State<'_, AppState>,
     thresholds: Thresholds,
 ) -> Result<Settings, String> {
-    let saved = state.set_thresholds(thresholds)?;
-    state.send(Input::Settings(saved.clone()))?;
-    Ok(saved)
+    state.set_thresholds(thresholds)
 }
 
 /// The editor's Detection section is open (`true`) or closed: meters flow only while open.
@@ -1931,6 +1932,97 @@ mod tests {
             done: std::sync::mpsc::sync_channel(1).1,
         });
         (state, rx)
+    }
+
+    fn settings_state(
+        cap: usize,
+    ) -> (
+        tempfile::TempDir,
+        AppState,
+        std::sync::mpsc::Receiver<Input>,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::default();
+        state.init_settings(dir.path().join("settings.json"));
+        let (tx, rx) = std::sync::mpsc::sync_channel(cap);
+        state.set_runtime(RuntimeHandle {
+            tx,
+            done: std::sync::mpsc::sync_channel(1).1,
+        });
+        (dir, state, rx)
+    }
+
+    #[test]
+    fn a_settings_save_reaches_the_engine_when_the_queue_is_full() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, rx) = full_queue();
+        state.init_settings(dir.path().join("settings.json"));
+        let saved = state
+            .save_settings(Settings {
+                brightness_pct: 40,
+                ..state.settings()
+            })
+            .expect("saved: a busy engine is not a failed save");
+        let t = Thresholds {
+            calm_kick_db: 11.0,
+            calm_high_db: 12.0,
+            riser_db: 7.0,
+        };
+        state.set_thresholds(t).expect("saved");
+        assert!(matches!(rx.recv(), Ok(Input::PopoverShown)));
+        let got: Vec<Input> = (0..2)
+            .map(|_| rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap())
+            .collect();
+        assert!(
+            got.iter()
+                .any(|i| matches!(i, Input::Settings(s) if *s == saved))
+        );
+        assert!(got.iter().all(|i| matches!(i, Input::Settings(_))));
+    }
+
+    #[test]
+    fn a_settings_save_tells_the_engine_exactly_what_is_on_disk() {
+        let (dir, state, rx) = settings_state(4);
+        state.save_settings_with(|s| s.lead_ms = 100).unwrap();
+        let Ok(Input::Settings(told)) = rx.try_recv() else {
+            panic!("not told")
+        };
+        assert_eq!(told, settings::load(&dir.path().join("settings.json")));
+        assert!(rx.try_recv().is_err(), "told once");
+    }
+
+    #[test]
+    fn a_failed_settings_save_tells_the_engine_nothing() {
+        let (_dir, state, rx) = settings_state(4);
+        let before = state.settings();
+        // 0 % is below the 10..=100 range of `Settings::validate`.
+        assert!(
+            state
+                .save_settings(Settings {
+                    brightness_pct: 0,
+                    ..before.clone()
+                })
+                .is_err()
+        );
+        assert_eq!(state.settings(), before);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_save_succeeds_when_the_engine_is_gone() {
+        let (_dir, state, rx) = settings_state(4);
+        drop(rx);
+        assert!(state.save_settings_with(|s| s.lead_ms = 50).is_ok());
+        assert_eq!(state.settings().lead_ms, 50);
+    }
+
+    #[test]
+    fn remembering_the_midi_source_tells_the_engine_the_same_settings() {
+        let (_dir, state, rx) = settings_state(4);
+        state.remember_midi_source("IAC");
+        assert!(
+            matches!(rx.try_recv(), Ok(Input::Settings(s)) if s.midi_source.as_deref() == Some("IAC"))
+        );
     }
 
     #[test]
