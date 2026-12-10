@@ -1046,10 +1046,16 @@ fn run<M: MidiPort, A: AudioPort, E: FnMut(&Status)>(
 /// Called from the strip task (inside Tokio): it must never block on the engine's queue.
 fn report_strip(tx: &SyncSender<Input>, s: StripStatus) {
     // A state change is rare and must not be lost: a full queue hands it to a short-lived thread.
-    if let Err(TrySendError::Full(input)) = tx.try_send(Input::StripState(s)) {
+    send_or_hand_off(tx, Input::StripState(s), "strip-report");
+}
+
+/// Queues `input` without blocking the caller; a full queue hands it to a short-lived thread named
+/// `name` that waits for room, so it is never lost.
+pub(crate) fn send_or_hand_off(tx: &SyncSender<Input>, input: Input, name: &str) {
+    if let Err(TrySendError::Full(input)) = tx.try_send(input) {
         let tx = tx.clone();
         let _ = std::thread::Builder::new()
-            .name("strip-report".into())
+            .name(name.into())
             .spawn(move || {
                 let _ = tx.send(input);
             });
@@ -1212,11 +1218,14 @@ mod tests {
         rate: u32,
         /// The answer to the latest `open`, until `opened` hands it out.
         pending: Option<Result<AudioInfo, AudioError>>,
+        /// Like the real port: samples flow only after `opened` returned `Ok`.
+        live: bool,
     }
 
     impl AudioPort for FakeAudio {
         fn open(&mut self, _device: Option<&str>) {
             *self.opens.borrow_mut() += 1;
+            self.live = false;
             self.pending = Some(if self.fail {
                 Err(AudioError::NoDevice)
             } else {
@@ -1227,14 +1236,19 @@ mod tests {
             });
         }
         fn opened(&mut self) -> Option<Result<AudioInfo, AudioError>> {
-            self.pending.take()
+            let r = self.pending.take();
+            self.live = matches!(r, Some(Ok(_)));
+            r
         }
         fn close(&mut self) {
             self.pending = None;
+            self.live = false;
             *self.closes.borrow_mut() += 1;
         }
         fn drain(&mut self, buf: &mut Vec<f32>) {
-            buf.append(&mut self.samples);
+            if self.live {
+                buf.append(&mut self.samples);
+            }
         }
         fn overflow(&self) -> u64 {
             0
@@ -1999,6 +2013,11 @@ mod tests {
             }),
             2_000_000,
         );
+        // A port that still hands an answer out must not make a capture of it.
+        c.audio.pending = Some(Ok(AudioInfo {
+            rate: 48_000,
+            name: "Late mic".into(),
+        }));
         c.handle(Input::AudioOpened, 2_010_000);
         let a = c.status().audio;
         assert!(!a.ok && !a.failed, "{a:?}");
@@ -2016,7 +2035,8 @@ mod tests {
         c.handle(Input::AudioOpened, 1_000_000);
         let a = c.status().audio;
         assert!(!a.ok && a.failed, "{a:?}");
-        assert_eq!(*opens.borrow(), 1, "no retry storm while playing");
+        beats(&mut c, 49, 3);
+        assert_eq!(*opens.borrow(), 1, "no retry while playing");
         assert!(c.status().playing);
     }
 
@@ -2397,7 +2417,10 @@ mod tests {
     /// Feeds half-second beats of an 80 Hz tone, one amplitude each; the last gets `last`.
     #[allow(clippy::cast_precision_loss)] // sample index below 2^24
     fn tone_beats(d: &mut Option<Detect>, amps: &[f32], last: Option<Position>) -> Moment {
-        let mut audio = FakeAudio::default();
+        let mut audio = FakeAudio {
+            live: true,
+            ..FakeAudio::default()
+        };
         let (mut buf, mut db, mut f) = (Vec::new(), None, None);
         let mut out = Moment::Rhythm;
         for (i, a) in amps.iter().enumerate() {
@@ -2458,7 +2481,6 @@ mod tests {
         tone_midi(&mut c, 6_100_000, 0xFA, 0.5);
         seen.borrow_mut().clear();
         // The first tick opens capture: no audio yet, as in the app.
-        c.audio.samples.clear();
         c.handle(
             Input::Midi(MidiEvent {
                 at_us: 6_120_000,

@@ -5,14 +5,14 @@ use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel};
+use std::sync::mpsc::{Receiver, Sender, SyncSender, channel};
 use std::time::Instant;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream};
 use rtrb::{Consumer, Producer, RingBuffer};
 
-use crate::runtime::{AudioInfo, AudioPort, Input};
+use crate::runtime::{AudioInfo, AudioPort, Input, send_or_hand_off};
 
 /// The 4 kHz high-pass of the detector needs at least this rate.
 const MIN_RATE: u32 = 16_000;
@@ -166,7 +166,7 @@ fn serve(
             };
             let began = Instant::now();
             let result = opener(device.as_deref());
-            log::debug!("audio input opened in {} ms", began.elapsed().as_millis());
+            log::debug!("audio input open took {} ms", began.elapsed().as_millis());
             if let Ok(newer) = requests.try_recv() {
                 req = newer; // superseded while opening: `result` drops its stream here
                 continue;
@@ -250,14 +250,7 @@ impl AudioPort for AudioIn {
         if self.requests.as_ref().is_none_or(|r| r.send(req).is_err()) {
             self.unavailable = Some(AudioError::Stream);
             // The engine is the only reader of its queue: never block on it from here.
-            if let Err(TrySendError::Full(input)) = self.wake.try_send(Input::AudioOpened) {
-                let wake = self.wake.clone();
-                let _ = std::thread::Builder::new()
-                    .name("audio-wake".into())
-                    .spawn(move || {
-                        let _ = wake.send(input);
-                    });
-            }
+            send_or_hand_off(&self.wake, Input::AudioOpened, "audio-wake");
         }
     }
 
@@ -458,6 +451,57 @@ mod tests {
         rig.gate.send(()).unwrap();
         engine.recv_timeout(GUARD).unwrap();
         assert!(a.opened().unwrap().is_ok());
+    }
+
+    #[test]
+    fn an_answer_that_arrived_before_a_close_is_stale() {
+        let (tx, engine) = sync_channel(4);
+        let (gate, hold) = channel();
+        let (entered_tx, entered) = channel();
+        let (dropped_tx, dropped) = channel();
+        let (prod1, cons1) = RingBuffer::new(16);
+        let (mut prod2, cons2) = RingBuffer::new(16);
+        let mut rings = vec![cons2, cons1];
+        let opener = move |_: Option<&str>| {
+            entered_tx.send(()).unwrap();
+            hold.recv().unwrap();
+            Ok((
+                Box::new(Stream(dropped_tx.clone())) as Box<dyn Any>,
+                rings.pop().unwrap(),
+                info(),
+                Arc::new(AtomicU64::new(0)),
+                Arc::new(AtomicBool::new(false)),
+            ))
+        };
+        let mut a = AudioIn::with_opener(tx, opener);
+        a.open(None);
+        gate.send(()).unwrap();
+        engine.recv_timeout(GUARD).unwrap(); // reply 1 is queued; not collected
+        a.close();
+        dropped.recv_timeout(GUARD).unwrap(); // stream 1 closed by the Close
+        a.open(None);
+        entered.recv_timeout(GUARD).unwrap(); // first open's `entered`
+        entered.recv_timeout(GUARD).unwrap(); // second open started
+        assert!(a.opened().is_none(), "reply 1 belongs to a closed request");
+        gate.send(()).unwrap();
+        engine.recv_timeout(GUARD).unwrap();
+        assert!(a.opened().unwrap().is_ok());
+        prod2.push(0.75).unwrap();
+        drop(prod1);
+        let mut buf = Vec::with_capacity(8);
+        a.drain(&mut buf);
+        assert_eq!(buf, [0.75], "ring 2, not the stale ring 1");
+    }
+
+    #[test]
+    fn a_dead_audio_thread_still_answers_with_a_failure() {
+        let (tx, engine) = sync_channel(1);
+        let mut a = AudioIn::with_opener(tx, |_| Err(AudioError::NoDevice));
+        a.requests = None; // as when the thread could not start
+        a.open(None);
+        assert!(matches!(engine.recv_timeout(GUARD), Ok(Input::AudioOpened)));
+        assert_eq!(a.opened().unwrap().err(), Some(AudioError::Stream));
+        assert!(a.opened().is_none());
     }
 
     #[test]
