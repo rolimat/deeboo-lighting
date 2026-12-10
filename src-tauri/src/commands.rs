@@ -560,7 +560,7 @@ impl AppState {
     /// library the engine never hears of; meters that never stop). Inputs sent through `deliver`
     /// arrive in the order delivered: on a full queue they wait in one backlog that a single
     /// `engine-news` thread drains with a blocking `send`; `send` does not wait behind the backlog.
-    /// Its inputs are dropped only if the OS refuses to start the drainer thread.
+    /// While the engine runs, its inputs are dropped only if the OS refuses to start the drainer thread; with no engine (never set, or stopped) they are discarded.
     /// Never blocks, never fails. Lock order: data lock -> backlog; `runtime` is taken and released
     /// (to clone the sender) before the backlog lock, which is never held across a blocking `send`.
     fn deliver(&self, input: Input) {
