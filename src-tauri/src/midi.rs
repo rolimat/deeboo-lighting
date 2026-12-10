@@ -51,18 +51,34 @@ pub fn forward(
 
 /// The OS list of MIDI sources (a fake in tests). Our own virtual port is never a source.
 pub trait EndpointProvider {
-    fn sources(&self) -> Vec<String>;
+    /// Each source's name and an identity that changes when the endpoint is recreated.
+    fn sources(&self) -> Vec<(String, u64)>;
 }
 
-/// Re-lists and tells the engine only when the list differs from `last`.
+/// Re-lists and tells the engine only when the list differs from `last`. A source recreated under
+/// the same name (same name, new identity) is reported gone and then back, so the engine rebuilds
+/// its connection even when the name list never changed.
 pub fn notify_if_changed(
     provider: &impl EndpointProvider,
-    last: &mut Vec<String>,
+    last: &mut Vec<(String, u64)>,
     tx: &SyncSender<Input>,
 ) {
     let now = provider.sources();
-    if now != *last && tx.try_send(Input::SourcesChanged(now.clone())).is_ok() {
-        // A full queue keeps `last` stale so the next notification retries.
+    if now == *last {
+        return;
+    }
+    let names = |l: &[(String, u64)]| l.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
+    // Two sources may share a name: compare the exact pair.
+    let recreated = |s: &&(String, u64)| last.iter().any(|(n, _)| *n == s.0) && !last.contains(s);
+    if now.iter().any(|s| recreated(&s)) {
+        let kept: Vec<_> = now.iter().filter(|s| !recreated(s)).cloned().collect();
+        if tx.try_send(Input::SourcesChanged(names(&kept))).is_err() {
+            return; // the next notification retries
+        }
+        *last = kept;
+    }
+    // A full queue keeps `last` stale so the next notification retries.
+    if tx.try_send(Input::SourcesChanged(names(&now))).is_ok() {
         *last = now;
     }
 }
@@ -72,16 +88,23 @@ mod watcher {
     use super::{EndpointProvider, VIRTUAL_PORT, notify_if_changed};
     use crate::runtime::Input;
     use coremidi::{Client, Notification, Sources};
+    use std::hash::{DefaultHasher, Hash, Hasher};
     use std::sync::mpsc::SyncSender;
 
     struct CoreMidi;
 
     impl EndpointProvider for CoreMidi {
-        fn sources(&self) -> Vec<String> {
+        fn sources(&self) -> Vec<(String, u64)> {
             Sources
                 .into_iter()
-                .filter_map(|s| s.display_name())
-                .filter(|n| n != VIRTUAL_PORT)
+                .filter_map(|s| {
+                    let name = s.display_name().filter(|n| n != VIRTUAL_PORT)?;
+                    // Not `unique_id()`: apps may restore it when they recreate the endpoint. The
+                    // object reference (hashed with the `Source`) changes.
+                    let mut h = DefaultHasher::new();
+                    s.hash(&mut h);
+                    Some((name, h.finish()))
+                })
                 .collect()
         }
     }
@@ -130,8 +153,12 @@ pub fn watch_sources(tx: &SyncSender<Input>) {
     {
         struct Listing;
         impl EndpointProvider for Listing {
-            fn sources(&self) -> Vec<String> {
+            fn sources(&self) -> Vec<(String, u64)> {
+                // One listing, no later comparison: the identity is never used.
                 crate::devices::midi_sources()
+                    .into_iter()
+                    .map(|n| (n, 0))
+                    .collect()
             }
         }
         notify_if_changed(&Listing, &mut Vec::new(), tx);
@@ -306,24 +333,97 @@ mod tests {
         assert_eq!(dropped.load(Ordering::Relaxed), 1);
     }
 
-    struct Fake(std::cell::RefCell<Vec<String>>);
+    type Listing = Vec<(String, u64)>;
+
+    fn listing(l: &[(&str, u64)]) -> Listing {
+        l.iter().map(|(n, id)| ((*n).to_string(), *id)).collect()
+    }
+
+    struct Fake(std::cell::RefCell<Listing>);
     impl EndpointProvider for Fake {
-        fn sources(&self) -> Vec<String> {
+        fn sources(&self) -> Listing {
             self.0.borrow().clone()
         }
+    }
+
+    fn lists(rx: &std::sync::mpsc::Receiver<Input>) -> Vec<Vec<String>> {
+        rx.try_iter()
+            .map(|i| match i {
+                Input::SourcesChanged(l) => l,
+                _ => panic!("not a sources list"),
+            })
+            .collect()
     }
 
     #[test]
     fn watcher_emits_only_when_the_list_changes() {
         let (tx, rx) = sync_channel(8);
-        let p = Fake(std::cell::RefCell::new(vec!["A".into()]));
+        let p = Fake(std::cell::RefCell::new(listing(&[("A", 1)])));
         let mut last = Vec::new();
         notify_if_changed(&p, &mut last, &tx);
         notify_if_changed(&p, &mut last, &tx);
-        p.0.borrow_mut().push("B".into());
+        p.0.borrow_mut().push(("B".into(), 2));
         notify_if_changed(&p, &mut last, &tx);
-        let got: Vec<_> = rx.try_iter().collect();
-        assert_eq!(got.len(), 2);
-        assert!(matches!(&got[1], Input::SourcesChanged(l) if l == &["A", "B"]));
+        assert_eq!(lists(&rx), [["A"].as_slice(), ["A", "B"].as_slice()]);
+    }
+
+    #[test]
+    fn an_unchanged_listing_sends_nothing() {
+        let (tx, rx) = sync_channel(8);
+        let p = Fake(std::cell::RefCell::new(listing(&[("Deck", 1)])));
+        let mut last = listing(&[("Deck", 1)]);
+        notify_if_changed(&p, &mut last, &tx);
+        assert_eq!(lists(&rx), Vec::<Vec<String>>::new());
+    }
+
+    #[test]
+    fn a_source_recreated_under_the_same_name_is_reported_gone_then_back() {
+        let (tx, rx) = sync_channel(8);
+        let p = Fake(std::cell::RefCell::new(listing(&[
+            ("Deck", 2),
+            ("Other", 7),
+        ])));
+        let mut last = listing(&[("Deck", 1), ("Other", 7)]);
+        notify_if_changed(&p, &mut last, &tx);
+        assert_eq!(
+            lists(&rx),
+            [["Other"].as_slice(), ["Deck", "Other"].as_slice()]
+        );
+        notify_if_changed(&p, &mut last, &tx);
+        assert_eq!(lists(&rx), Vec::<Vec<String>>::new());
+    }
+
+    #[test]
+    fn a_full_queue_retries_the_recreated_source() {
+        let (tx, rx) = sync_channel(1);
+        tx.try_send(Input::SourcesChanged(vec![])).unwrap(); // already full
+        let p = Fake(std::cell::RefCell::new(listing(&[("Deck", 2)])));
+        let mut last = listing(&[("Deck", 1)]);
+        notify_if_changed(&p, &mut last, &tx);
+        assert_eq!(
+            last,
+            listing(&[("Deck", 1)]),
+            "nothing sent, last untouched"
+        );
+        assert_eq!(lists(&rx), [Vec::<String>::new()], "only the filler");
+        notify_if_changed(&p, &mut last, &tx); // sends "gone"; the queue is full for "back"
+        assert_eq!(last, listing(&[]));
+        assert_eq!(lists(&rx), [Vec::<String>::new()]);
+        notify_if_changed(&p, &mut last, &tx); // sends "back"
+        assert_eq!(last, listing(&[("Deck", 2)]));
+        assert_eq!(lists(&rx), [["Deck"].as_slice()]);
+    }
+
+    #[test]
+    fn two_sources_with_one_name_are_not_recreated() {
+        let (tx, rx) = sync_channel(8);
+        let p = Fake(std::cell::RefCell::new(listing(&[
+            ("Deck", 1),
+            ("Deck", 2),
+            ("Other", 7),
+        ])));
+        let mut last = listing(&[("Deck", 1), ("Deck", 2)]);
+        notify_if_changed(&p, &mut last, &tx);
+        assert_eq!(lists(&rx), [["Deck", "Deck", "Other"].as_slice()]);
     }
 }

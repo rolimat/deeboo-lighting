@@ -62,6 +62,9 @@ la misma regla que ya aplica el aviso de CoreMIDI (`on_sources`); las dos rutas 
 - Se pierde el «abrir el popover para forzar la reconexión» con el reloj parado. Venía de antes de que
   existiera el aviso de CoreMIDI.
 - Descartado: mantener ese remedio solo para el popover de la bandeja (dos reglas distintas).
+- El vigilante sigue la identidad de cada fuente y avisa de una fuente recreada con el mismo nombre como
+  desaparecida y de vuelta, así que el engine la reconecta sin el viejo remedio de «reconectar en cada
+  muestra».
 
 ## 4. Lo que queda a quien lo construya
 
@@ -72,3 +75,5 @@ la misma regla que ya aplica el aviso de CoreMIDI (`on_sources`); las dos rutas 
 
 - Que abrir la captura tarde cientos de ms en un Mac real: se medirá con el log nuevo.
 - Nada de esto se prueba con MIDI, audio ni tira reales en CI (Docker); queda para la sesión e2e.
+- Que la ruta de un endpoint recreado, y su identidad en macOS (hash de la fuente CoreMIDI), funcionan: no
+  se prueba con un Mac real.

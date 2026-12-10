@@ -1821,6 +1821,19 @@ mod tests {
     }
 
     #[test]
+    fn a_source_reported_gone_then_back_is_reconnected() {
+        // What the watcher sends for an endpoint recreated under the same name: the port list
+        // never changes and the old connection object still claims the source.
+        let (mut c, _rx, _) = core(false);
+        let calls = Rc::clone(&c.midi.reconnects);
+        c.midi.ports.borrow_mut().push(SOURCE.into());
+        c.handle(sources(&[SOURCE]), 0);
+        c.handle(sources(&[]), 1);
+        c.handle(sources(&[SOURCE]), 2);
+        assert_eq!(calls.borrow().len(), 2, "exactly one more reconnect");
+    }
+
+    #[test]
     fn no_duplicate_connection_on_repeated_notifications() {
         let (mut c, _rx, _) = core(false);
         let calls = Rc::clone(&c.midi.reconnects);
