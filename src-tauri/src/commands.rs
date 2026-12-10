@@ -1,5 +1,5 @@
 //! IPC commands. The TypeScript side of every DTO here is generated into `ui/src/wire.ts` by `src-tauri/src/wire.rs`.
-//! Saving and telling the engine is one step inside `AppState` (`persist`, `save_into`); commands never send saved data themselves.
+//! Saving settings and telling the engine is one step inside `AppState::persist`; commands never send saved settings themselves.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TrySendError;
@@ -452,8 +452,9 @@ impl AppState {
         Self::persist(self, &mut cur, new)
     }
 
-    /// Validates, writes, swaps, then tells the engine; all under the caller's settings lock, so
-    /// the engine hears saves in the order they were made.
+    /// Validates, writes, swaps, then hands the save to the engine, all under the caller's settings
+    /// lock, so saves are handed over in order; while the engine queue is full `deliver` does not
+    /// keep their arrival order. Lock order: `settings` -> `settings_path` -> `runtime`; never take `settings` while holding `runtime`.
     fn persist(&self, cur: &mut Settings, mut new: Settings) -> Result<Settings, String> {
         new.round_thresholds();
         new.validate()?;
@@ -470,8 +471,8 @@ impl AppState {
         Ok(new)
     }
 
-    /// Saves the lights switch and tells the engine under the same settings lock, so the saved
-    /// value and the engine's cannot disagree; a full queue delays the news, never fails it.
+    /// Saves the lights switch and hands it to the engine under the same settings lock; while the
+    /// queue is full the news is delayed, never failed, and arrival order is not kept.
     fn set_lights(&self, on: bool) -> Result<(), String> {
         let mut cur = lock(&self.settings);
         let mut new = cur.clone();
