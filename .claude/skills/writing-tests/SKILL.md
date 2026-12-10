@@ -19,6 +19,7 @@ Bug fix: first a test that reproduces it.
 | Secret handling | the module owning the secret | Assert logs and `Debug` output contain no secret |
 | App glue (settings, DTO, credentials file) | unit tests in the module | pure helpers, temp dirs, check 0600 |
 | UI views | `ui/src/*.test.ts` | Vitest + jsdom, `useFake(api)` (shared fake backend); `ipc.test.ts` forbids `vi.mock` of an api module |
+| Saved data reaching the engine | inline tests in `src-tauri/src/state.rs` | `AppState::default()` with a `sync_channel` as the runtime (`full_queue()`); assert what the receiver gets, never call a `#[tauri::command]` |
 | Audio analysis | `crates/light-core` | Synthetic signals only |
 
 Real MIDI, audio and the strip are never used in automated tests; they are the manual acceptance tests

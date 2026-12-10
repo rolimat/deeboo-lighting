@@ -1789,6 +1789,29 @@ mod tests {
     }
 
     #[test]
+    fn a_settings_save_queued_before_the_auto_pick_ends_on_the_picked_source() {
+        let (mut c, _rx, _) = core(false);
+        c.settings.midi_source = None;
+        c.midi.ports.borrow_mut().push("Mixer".into());
+        let calls = Rc::clone(&c.midi.reconnects);
+        c.handle(sources(&["Mixer"]), 0);
+        let stale = Settings {
+            midi_source: None,
+            ..c.settings.clone()
+        };
+        c.handle(Input::Settings(stale.clone()), 1);
+        c.handle(
+            Input::Settings(Settings {
+                midi_source: Some("Mixer".into()),
+                ..stale
+            }),
+            2,
+        );
+        assert_eq!(c.settings.midi_source.as_deref(), Some("Mixer"));
+        assert_eq!(calls.borrow().last(), Some(&Some("Mixer".to_string())));
+    }
+
+    #[test]
     fn input_flood_does_not_keep_the_show_from_stopping() {
         let (mut c, _rx, _) = core(false);
         let midi = |at_us, status| Input::Midi(MidiEvent { at_us, status });

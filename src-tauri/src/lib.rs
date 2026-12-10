@@ -14,6 +14,7 @@ mod qr;
 mod refs_store;
 mod runtime;
 mod settings;
+mod state;
 mod strip;
 mod strip_store;
 mod tray;
