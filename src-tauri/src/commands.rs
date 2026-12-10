@@ -254,6 +254,15 @@ pub struct AppState {
     wizard: Wizard,
     /// When the last editor identify went out (see `identify_gate`).
     identify_at: Mutex<Option<std::time::Instant>>,
+    /// Inputs `deliver` could not queue yet, in order (see `deliver`).
+    backlog: Arc<Mutex<Backlog>>,
+}
+
+#[derive(Default)]
+struct Backlog {
+    waiting: std::collections::VecDeque<Input>,
+    /// An `engine-news` thread is working through `waiting`.
+    draining: bool,
 }
 
 impl Default for AppState {
@@ -270,6 +279,7 @@ impl Default for AppState {
             editor_shown: AtomicBool::new(false),
             wizard: Wizard::default(),
             identify_at: Mutex::new(None),
+            backlog: Arc::default(),
         }
     }
 }
@@ -418,8 +428,8 @@ impl AppState {
     }
 
     /// Validates, writes, swaps, then hands the library to the engine, all under the caller's library
-    /// lock, so saves are handed over in order; while the engine queue is full `deliver` does not
-    /// keep their arrival order. Lock order: `library` -> `library_path` -> `runtime`; never take `library` while holding `runtime`.
+    /// lock, so saves are handed over in order; `deliver` keeps their order (inputs sent with
+    /// `send` do not wait behind its backlog). Lock order: `library` -> `library_path` -> `runtime` (released) -> backlog; never take `library` while holding `runtime`.
     fn save_into(&self, current: &mut Library, mut new: Library) -> Result<Library, String> {
         let path = lock(&self.library_path)
             .clone()
@@ -458,8 +468,8 @@ impl AppState {
     }
 
     /// Validates, writes, swaps, then hands the save to the engine, all under the caller's settings
-    /// lock, so saves are handed over in order; while the engine queue is full `deliver` does not
-    /// keep their arrival order. Lock order: `settings` -> `settings_path` -> `runtime`; never take `settings` while holding `runtime`.
+    /// lock, so saves are handed over in order; `deliver` keeps their order (inputs sent with
+    /// `send` do not wait behind its backlog). Lock order: `settings` -> `settings_path` -> `runtime` (released) -> backlog; never take `settings` while holding `runtime`.
     fn persist(&self, cur: &mut Settings, mut new: Settings) -> Result<Settings, String> {
         new.round_thresholds();
         new.validate()?;
@@ -477,7 +487,7 @@ impl AppState {
     }
 
     /// Saves the lights switch and hands it to the engine under the same settings lock; while the
-    /// queue is full the news is delayed, never failed, and arrival order is not kept.
+    /// queue is full the news is delayed, never failed, and keeps its order among `deliver` calls.
     fn set_lights(&self, on: bool) -> Result<(), String> {
         let mut cur = lock(&self.settings);
         let mut new = cur.clone();
@@ -544,18 +554,58 @@ impl AppState {
     }
 
     /// For news that must not be lost (a pause that got lost would leave the strip offline; a saved
-    /// library the engine never hears of; meters that never stop): a full queue hands the input to
-    /// a short-lived thread, like `report_strip`. Never blocks, never fails.
+    /// library the engine never hears of; meters that never stop). Inputs sent through `deliver`
+    /// arrive in the order delivered: on a full queue they wait in one backlog that a single
+    /// `engine-news` thread drains with a blocking `send`; `send` does not wait behind the backlog.
+    /// Never blocks, never fails. Lock order: data lock -> backlog; `runtime` is taken and released
+    /// (to clone the sender) before the backlog lock, which is never held across a blocking `send`.
     fn deliver(&self, input: Input) {
         let Some(tx) = lock(&self.runtime).as_ref().map(|h| h.tx.clone()) else {
             return;
         };
-        if let Err(TrySendError::Full(input)) = tx.try_send(input) {
-            let _ = std::thread::Builder::new()
-                .name("engine-news".into())
-                .spawn(move || {
-                    let _ = tx.send(input);
-                });
+        let mut b = lock(&self.backlog);
+        // Direct send only with nothing waiting, under the lock, so it cannot overtake the backlog.
+        let input = if b.waiting.is_empty() && !b.draining {
+            match tx.try_send(input) {
+                Ok(()) | Err(TrySendError::Disconnected(_)) => return,
+                Err(TrySendError::Full(input)) => input,
+            }
+        } else {
+            input
+        };
+        // shortcut: unbounded backlog, bound it if anything periodic ever uses deliver
+        b.waiting.push_back(input);
+        if b.draining {
+            return;
+        }
+        b.draining = true;
+        let backlog = Arc::clone(&self.backlog);
+        let spawned = std::thread::Builder::new()
+            .name("engine-news".into())
+            .spawn(move || {
+                loop {
+                    let next = {
+                        let mut b = lock(&backlog);
+                        let next = b.waiting.pop_front();
+                        if next.is_none() {
+                            b.draining = false;
+                        }
+                        next
+                    };
+                    let Some(next) = next else { return };
+                    if tx.send(next).is_err() {
+                        let mut b = lock(&backlog);
+                        b.waiting.clear();
+                        b.draining = false;
+                        return;
+                    }
+                }
+            });
+        if let Err(e) = spawned {
+            // No drainer: drop the backlog rather than leave inputs stuck behind `draining`.
+            log::warn!("engine news not delivered: {e}");
+            b.waiting.clear();
+            b.draining = false;
         }
     }
 
@@ -2064,6 +2114,32 @@ mod tests {
         assert!(
             matches!(rx.try_recv(), Ok(Input::Settings(s)) if s.midi_source.as_deref() == Some("IAC"))
         );
+    }
+
+    #[test]
+    fn overflowed_deliveries_arrive_in_the_order_they_were_made() {
+        let (state, rx) = full_queue();
+        for n in 1..=40_u8 {
+            state.deliver(Input::Identify(n));
+        }
+        assert!(matches!(rx.recv(), Ok(Input::PopoverShown)));
+        let got: Vec<u8> = (0..40)
+            .map(
+                |_| match rx.recv_timeout(std::time::Duration::from_secs(2)) {
+                    Ok(Input::Identify(n)) => n,
+                    _ => panic!("lost"),
+                },
+            )
+            .collect();
+        assert_eq!(got, (1..=40).collect::<Vec<u8>>());
+    }
+
+    #[test]
+    fn a_backlog_does_not_outlive_a_gone_engine() {
+        let (state, rx) = full_queue();
+        state.deliver(Input::Identify(1));
+        drop(rx);
+        state.deliver(Input::Identify(2)); // must return, not hang or panic
     }
 
     #[test]
