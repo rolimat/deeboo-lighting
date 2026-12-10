@@ -217,7 +217,7 @@ it("wizard_segments_editable_detected_value", async () => {
 });
 
 it("shows_the_error_when_save_is_rejected", async () => {
-  vi.mocked(api.wizardSave).mockRejectedValue("Saved. Restart the app to use the new strip.");
+  vi.mocked(api.wizardSave).mockRejectedValue("Not ready to save.");
   await mount();
   await emit({ kind: "identify", device: dev("a"), segments: 3 });
   expect(root.querySelector("[role=alert]")).toBeNull();
@@ -225,9 +225,7 @@ it("shows_the_error_when_save_is_rejected", async () => {
     button("Save").click();
     await settle();
   });
-  expect(root.querySelector("[role=alert]")?.textContent).toBe(
-    "Saved. Restart the app to use the new strip.",
-  );
+  expect(root.querySelector("[role=alert]")?.textContent).toBe("Not ready to save.");
 });
 
 it("renders_saved_step", async () => {
