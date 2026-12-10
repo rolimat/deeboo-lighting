@@ -9,7 +9,7 @@ use light_core::detect::{LearnedRefs, REF_DB_RANGE};
 use serde::{Deserialize, Serialize};
 
 use crate::settings::{
-    MAX_INPUTS, SYSTEM_DEFAULT, check_name, keep_aside, read_capped, write_atomic,
+    MAX_INPUTS, SYSTEM_DEFAULT, check_name, describe, keep_aside, read_capped, write_atomic,
 };
 
 pub const FILE: &str = "detector-refs.json";
@@ -102,12 +102,7 @@ pub fn load(path: &Path) -> RefsFile {
             Ok(()) => return f,
             Err(e) => log::warn!("detector references invalid, ignored: {e}"),
         },
-        Err(e) => log::warn!(
-            "detector references corrupt, ignored: {:?} at {}:{}",
-            e.classify(),
-            e.line(),
-            e.column()
-        ),
+        Err(e) => log::warn!("detector references corrupt, ignored: {}", describe(&e)),
     }
     keep_aside(path);
     RefsFile::default()
@@ -118,7 +113,9 @@ pub fn load(path: &Path) -> RefsFile {
 /// # Errors
 /// Returns the I/O (or serialisation) error.
 pub fn save(path: &Path, f: &RefsFile) -> io::Result<()> {
-    write_atomic(path, &serde_json::to_vec(f)?)
+    // Not durable: this runs on the engine thread up to every 30 s while music plays, a full fsync
+    // could delay a beat, and the references relearn themselves.
+    write_atomic(path, &serde_json::to_vec(f)?, false)
 }
 
 #[cfg(test)]

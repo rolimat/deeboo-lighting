@@ -469,7 +469,8 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
 
     fn flush(&self, cmds: Vec<PaintCommand>) {
         let Some(tx) = &self.strip_tx else { return };
-        if !matches!(self.strip, StripStatus::Connected { .. }) {
+        // A paint would overwrite the identify flash; `after` repaints everything when it ends.
+        if !matches!(self.strip, StripStatus::Connected { .. }) || self.identify_at.is_some() {
             return;
         }
         for cmd in cmds {
@@ -759,6 +760,7 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
             }
             Input::SourcesChanged(list) => self.on_sources(&list),
             Input::Ui(cmd) => {
+                self.lights_end_flash(cmd);
                 // Turning the lights on retries any failure with the saved pairing (never forces the wizard).
                 if let (
                     UiCommand::Lights(true),
@@ -824,6 +826,19 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
         }
         self.after(now_us);
         true
+    }
+
+    /// The flash overwrote the scene: forget what was sent so the plan repaints all of it.
+    fn end_identify_flash(&mut self) {
+        self.identify_at = None;
+        self.engine.strip_reconnected();
+    }
+
+    /// Lights go out (or come back) at once, not 1.2 s later when the flash ends.
+    fn lights_end_flash(&mut self, cmd: UiCommand) {
+        if matches!(cmd, UiCommand::Lights(_)) && self.identify_at.is_some() {
+            self.end_identify_flash();
+        }
     }
 
     fn identify(&mut self, segment: u8, now_us: u64) {
@@ -946,9 +961,7 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
             .identify_at
             .is_some_and(|t| t + IDENTIFY_FLASH_US <= now_us)
         {
-            // The flash overwrote the scene: forget what was sent so the plan repaints all of it.
-            self.identify_at = None;
-            self.engine.strip_reconnected();
+            self.end_identify_flash();
             self.replan(now_us);
         }
         let now = snapshot(&self.engine);
@@ -1100,7 +1113,13 @@ pub fn spawn(
                         log::debug!("midi-sources event not delivered: {e}");
                     }
                 }),
-                Box::new(move |n| choice_app.state::<AppState>().remember_midi_source(n)),
+                // The settings save syncs to disk: off the engine thread, so it cannot delay a beat.
+                Box::new(move |n| {
+                    let (app, name) = (choice_app.clone(), n.to_owned());
+                    let _ = std::thread::Builder::new()
+                        .name("midi-choice".into())
+                        .spawn(move || app.state::<AppState>().remember_midi_source(&name));
+                }),
             );
             crate::midi::watch_sources(&midi_watch_tx);
             core.handle(Input::Library(Box::new(library)), clock.now_us());
@@ -1408,6 +1427,82 @@ mod tests {
             "full scene repainted after the flash"
         );
         assert_eq!(c.deadline(), None);
+    }
+
+    /// Ticks every deadline before `until_us` and returns what reached the strip task meanwhile.
+    fn sent_before(
+        c: &mut TestCore,
+        rx: &mut tokio::sync::mpsc::UnboundedReceiver<StripMsg>,
+        until_us: u64,
+    ) -> Vec<PaintCommand> {
+        let mut out = Vec::new();
+        for _ in 0..40 {
+            while let Ok(m) = rx.try_recv() {
+                if let StripMsg::Paint(p) = m {
+                    out.push(p);
+                }
+            }
+            match c.deadline() {
+                Some(d) if d < until_us => c.tick(d),
+                _ => break,
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn paints_wait_while_an_identify_flash_is_showing() {
+        let (mut c, mut rx, _) = core(true);
+        c.handle(Input::StripState(connected()), 1_000);
+        let _ = painted(&mut c, &mut rx);
+        let end = 2_000_000 + IDENTIFY_FLASH_US;
+        c.handle(Input::Identify(3), 2_000_000);
+        assert!(matches!(rx.try_recv(), Ok(StripMsg::Identify(3))));
+        // A repaint the engine asks for mid-flash would overwrite the white segment.
+        c.handle(Input::Ui(UiCommand::Brightness(40)), 2_300_000);
+        let during = sent_before(&mut c, &mut rx, end);
+        assert!(during.is_empty(), "paints during the flash: {during:?}");
+        c.tick(end);
+        let after = painted(&mut c, &mut rx);
+        assert!(!after.is_empty(), "the scene is repainted after the flash");
+    }
+
+    #[test]
+    fn lights_off_during_an_identify_flash_goes_dark_at_once() {
+        let (mut c, mut rx, _) = core(true);
+        c.handle(Input::StripState(connected()), 1_000);
+        let _ = painted(&mut c, &mut rx);
+        let end = 2_000_000 + IDENTIFY_FLASH_US;
+        c.handle(Input::Identify(3), 2_000_000);
+        assert!(matches!(rx.try_recv(), Ok(StripMsg::Identify(3))));
+        c.handle(Input::Ui(UiCommand::Lights(false)), 2_300_000);
+        // No tick: the paint is already on its way, and the flash no longer holds a deadline.
+        let mut now = Vec::new();
+        while let Ok(StripMsg::Paint(p)) = rx.try_recv() {
+            now.push(p);
+        }
+        let all: Vec<u8> = (1..=10).collect();
+        assert!(
+            matches!(now.last(), Some(PaintCommand::Eraser { segments }) if *segments == all),
+            "the strip goes dark at once: {now:?}"
+        );
+        assert_ne!(c.deadline(), Some(end), "the flash is over");
+    }
+
+    #[test]
+    fn lights_on_during_an_identify_flash_repaints_the_scene_at_once() {
+        let (mut c, mut rx, _) = core(true);
+        c.handle(Input::StripState(connected()), 1_000);
+        c.handle(Input::Ui(UiCommand::Lights(false)), 1_500_000);
+        let _ = painted(&mut c, &mut rx);
+        c.handle(Input::Identify(3), 2_000_000);
+        assert!(matches!(rx.try_recv(), Ok(StripMsg::Identify(3))));
+        c.handle(Input::Ui(UiCommand::Lights(true)), 2_300_000);
+        assert!(
+            matches!(rx.try_recv(), Ok(StripMsg::Paint(_))),
+            "the scene is painted at once"
+        );
+        assert_ne!(c.deadline(), Some(2_000_000 + IDENTIFY_FLASH_US));
     }
 
     #[test]

@@ -25,9 +25,10 @@ use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage: detect-probe <audio> [--labels file.json] [--min-beats 4] [--timeline] [--bpm 128] [--realtime]
        [--features [from-to]] [--downbeat <s>]... [--phrase 4|8|16] [--rules all|none|calm,drop,riser,three,bars,soft,flux,hits] (default: the app's rules)
-       [--set key=value]... (approach_calm_beats, approach_bars, approach_rise_db, approach_above_db, riser_db, riser_tol_db,
-       riser_any_three, mid_flux, mid_hits, flux_rise_db, flux_tol_db, flux_level_db, hit_k, hit_gap_ms, hit_bars,
-       hit_ratio, hit_min_per_beat, hit_tol; after --rules)";
+       [--set key=value]... (approach_calm_beats, approach_bars, approach_rise_db, approach_above_db, calm_kick_db, calm_high_db,
+       riser_db, riser_tol_db, riser_any_three, mid_flux, mid_hits, flux_rise_db, flux_tol_db, flux_level_db, hit_k, hit_gap_ms,
+       hit_bars, hit_ratio, hit_min_per_beat, hit_tol; after --rules)
+       calm_kick_db and calm_high_db are the thresholds the detector uses: the app's panel value minus (sensitivity - 5).";
 const TOLERANCE_S: f64 = 4.0;
 
 #[derive(Debug)]
@@ -374,6 +375,8 @@ mod tests {
             "riser_any_three=1",
             "riser_db",
             "riser_db=nan",
+            "calm_kick_db=nan",
+            "calm_high_db=nan",
         ] {
             assert!(
                 matches!(parse(&["x.mp3", "--set", bad]), Err(CliError::Usage(_))),
@@ -381,5 +384,19 @@ mod tests {
             );
         }
         assert!(parse(&["x.mp3", "--set"]).is_err());
+    }
+
+    #[test]
+    fn set_accepts_the_calm_thresholds() {
+        let a = parse(&[
+            "x.mp3",
+            "--set",
+            "calm_kick_db=20",
+            "--set",
+            "calm_high_db=9",
+        ])
+        .unwrap();
+        assert!((a.params.calm_kick_db - 20.0).abs() < f32::EPSILON);
+        assert!((a.params.calm_high_db - 9.0).abs() < f32::EPSILON);
     }
 }

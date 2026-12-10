@@ -1,13 +1,15 @@
 //! The user library (`library.json`): not secret, so normal permissions. Atomic writes with five
 //! rotated backups; an invalid, oversized or unreadable file is kept as `.bad` and the built-ins load.
 
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use std::collections::HashMap;
 
 use light_core::library::{Library, SeqRef};
 use light_core::migrate::{LibraryV1, LibraryV2, migrate_v1, migrate_v2};
+
+use crate::settings::{describe, read_capped};
 
 /// A hand-edited multi-GB file must not blow memory: larger files count as invalid.
 /// The largest library `validate` accepts is ~4.7 MB compact (128 steps).
@@ -20,19 +22,6 @@ fn sibling(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(suffix);
     path.with_file_name(name)
-}
-
-fn read_capped(path: &Path) -> io::Result<Option<String>> {
-    let mut text = String::new();
-    std::fs::File::open(path)?
-        .take(MAX_BYTES + 1)
-        .read_to_string(&mut text)?;
-    Ok((text.len() as u64 <= MAX_BYTES).then_some(text))
-}
-
-/// `serde_json`'s own message echoes the offending value; only its kind and position are safe to log.
-fn describe(e: &serde_json::Error) -> String {
-    format!("{:?} at {}:{}", e.classify(), e.line(), e.column())
 }
 
 /// The first free `<base>`, `<base>.1`, ...; when all are taken, the oldest one (it is overwritten).
@@ -108,7 +97,7 @@ fn parse(path: &Path, text: &str, phrase_bars: u8) -> Result<Library, String> {
 /// different segment count is kept as is (the engine falls back, see plan 5).
 #[must_use]
 pub fn load(path: &Path, segments: u8, phrase_bars: u8) -> Library {
-    let parsed = match read_capped(path) {
+    let parsed = match read_capped(path, MAX_BYTES) {
         Ok(Some(t)) => parse(path, &t, phrase_bars),
         Ok(None) => Err("file too large".to_string()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Library::builtin(segments),

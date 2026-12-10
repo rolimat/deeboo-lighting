@@ -2,7 +2,7 @@
 //! The strip's `local_key` never goes through here (spec §12).
 
 use std::collections::BTreeMap;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::ops::RangeInclusive;
 use std::path::Path;
 
@@ -14,7 +14,7 @@ const MAX_NAME: usize = 63;
 const MAX_BYTES: u64 = 64 << 10;
 
 /// `serde_json`'s own message echoes the offending value; only its kind and position are safe to log.
-fn describe(e: &serde_json::Error) -> String {
+pub(crate) fn describe(e: &serde_json::Error) -> String {
     format!("{:?} at {}:{}", e.classify(), e.line(), e.column())
 }
 
@@ -63,11 +63,12 @@ pub struct DetectorConfig {
 impl Default for DetectorConfig {
     /// The "Reset to defaults" values.
     fn default() -> Self {
+        let d = DetectorParams::default();
         Self {
             sensitivity: 5,
-            calm_kick_db: 16.0,
-            calm_high_db: 12.0,
-            riser_db: 5.0,
+            calm_kick_db: d.calm_kick_db,
+            calm_high_db: d.calm_high_db,
+            riser_db: d.riser_db,
         }
     }
 }
@@ -78,13 +79,13 @@ impl DetectorConfig {
             return Err("sensitivity must be 1 to 10".into());
         }
         if !CALM_KICK_DB.contains(&self.calm_kick_db) {
-            return Err("kick threshold must be 8 to 30 dB".into());
+            return Err(range_msg("kick", &CALM_KICK_DB));
         }
         if !CALM_HIGH_DB.contains(&self.calm_high_db) {
-            return Err("highs threshold must be 6 to 24 dB".into());
+            return Err(range_msg("highs", &CALM_HIGH_DB));
         }
         if !RISER_DB.contains(&self.riser_db) {
-            return Err("riser threshold must be 2 to 15 dB".into());
+            return Err(range_msg("riser", &RISER_DB));
         }
         Ok(())
     }
@@ -129,8 +130,14 @@ pub const CALM_KICK_DB: RangeInclusive<f32> = 8.0..=30.0;
 pub const CALM_HIGH_DB: RangeInclusive<f32> = 6.0..=24.0;
 pub const RISER_DB: RangeInclusive<f32> = 2.0..=15.0;
 
+/// "<what> threshold must be <lo> to <hi> dB", from the range constant (whole dB).
+fn range_msg(what: &str, r: &RangeInclusive<f32>) -> String {
+    format!("{what} threshold must be {} to {} dB", r.start(), r.end())
+}
+
 impl Default for Settings {
     fn default() -> Self {
+        let d = DetectorParams::default();
         Settings {
             midi_source: None,
             audio_input: None,
@@ -139,9 +146,9 @@ impl Default for Settings {
             brightness_pct: 100,
             lead_ms: 100,
             lights_on: true,
-            calm_kick_db: 16.0,
-            calm_high_db: 12.0,
-            riser_db: 5.0,
+            calm_kick_db: d.calm_kick_db,
+            calm_high_db: d.calm_high_db,
+            riser_db: d.riser_db,
             help_tooltips: true,
             show_in_dock: ShowInDock::Editor,
             detector_by_input: BTreeMap::new(),
@@ -312,13 +319,20 @@ pub(crate) fn keep_aside(path: &Path) {
     }
 }
 
-/// Writes `bytes` to a temp file next to `path`, then renames over it.
-pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+/// Writes `bytes` to a temp file next to `path`, then renames over it. With `durable` the temp file
+/// is synced to disk before the rename, so a power loss never leaves an empty file in place.
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, bytes)?;
+    if durable {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    } else {
+        std::fs::write(&tmp, bytes)?;
+    }
     std::fs::rename(&tmp, path)
 }
 
@@ -327,7 +341,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// # Errors
 /// Returns the I/O (or serialisation) error.
 pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
-    write_atomic(path, &serde_json::to_vec_pretty(s)?)
+    write_atomic(path, &serde_json::to_vec_pretty(s)?, true)
 }
 
 /// Detector thresholds: the panel sets the base, the popover's sensitivity shifts the calm ones
@@ -484,6 +498,19 @@ mod tests {
         assert_eq!(load(&p), s);
         let names: Vec<_> = std::fs::read_dir(d.path()).unwrap().collect();
         assert_eq!(names.len(), 1, "no temp file left behind");
+    }
+
+    #[test]
+    fn a_durable_save_leaves_the_new_file_and_no_temp_file() {
+        let (d, p) = tmp();
+        save(&p, &Settings::default()).unwrap();
+        let s = Settings {
+            phrase_bars: 16,
+            ..Settings::default()
+        };
+        save(&p, &s).unwrap();
+        assert_eq!(load(&p), s);
+        assert!(!d.path().join("settings.json.tmp").exists());
     }
 
     #[test]
@@ -651,6 +678,45 @@ mod tests {
             many.detector_by_input.insert(format!("in{i}"), ok);
         }
         assert!(many.validate().is_err());
+    }
+
+    #[test]
+    fn the_reset_defaults_are_the_detector_defaults() {
+        let d = DetectorParams::default();
+        let want = (d.calm_kick_db, d.calm_high_db, d.riser_db);
+        let c = DetectorConfig::default();
+        assert_eq!((c.calm_kick_db, c.calm_high_db, c.riser_db), want);
+        let s = Settings::default();
+        assert_eq!((s.calm_kick_db, s.calm_high_db, s.riser_db), want);
+    }
+
+    /// The defaults follow the detector: a retune outside the panel's ranges must fail here, not
+    /// on a user's first save.
+    #[test]
+    fn the_defaults_are_valid() {
+        assert!(Settings::default().validate().is_ok());
+        assert!(DetectorConfig::default().validate().is_ok());
+    }
+
+    #[test]
+    fn the_threshold_range_messages_are_pinned() {
+        let bad = |f: fn(&mut DetectorConfig)| {
+            let mut c = DetectorConfig::default();
+            f(&mut c);
+            c.validate().unwrap_err()
+        };
+        assert_eq!(
+            bad(|c| c.calm_kick_db = 99.0),
+            "kick threshold must be 8 to 30 dB"
+        );
+        assert_eq!(
+            bad(|c| c.calm_high_db = 99.0),
+            "highs threshold must be 6 to 24 dB"
+        );
+        assert_eq!(
+            bad(|c| c.riser_db = 99.0),
+            "riser threshold must be 2 to 15 dB"
+        );
     }
 
     #[test]
