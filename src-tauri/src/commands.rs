@@ -332,14 +332,10 @@ impl AppState {
         self.save_library(with_wired(&old, segments)).map(Some)
     }
 
-    /// Tells the engine about the new strip, always with the saved library first: a retried save finds
-    /// the library already adapted, and the engine would rebuild from a stale one.
-    fn hand_over(&self, cfg: strip_store::StripConfig) -> Result<(), String> {
-        self.deliver(Input::Library(Box::new(self.library())));
-        self.send(Input::StripChanged(cfg)).map_err(|e| {
-            log::warn!("strip saved but not reloaded: {e}");
-            "Saved. Restart the app to use the new strip.".to_string()
-        })
+    /// Tells the engine about the new strip. The library was already handed over by the save that
+    /// adapted it; the strip change follows it in order because both go through `deliver`.
+    fn hand_over(&self, cfg: strip_store::StripConfig) {
+        self.deliver(Input::StripChanged(cfg));
     }
 
     fn rebuild_unsaved_library(&self, segments: u8) -> Option<Library> {
@@ -532,6 +528,7 @@ impl AppState {
         Arc::clone(&self.visible)
     }
 
+    /// Called once at startup: a drainer started for an earlier runtime would keep that runtime's sender.
     pub fn set_runtime(&self, handle: RuntimeHandle) {
         *lock(&self.runtime) = Some(handle);
     }
@@ -563,6 +560,7 @@ impl AppState {
     /// library the engine never hears of; meters that never stop). Inputs sent through `deliver`
     /// arrive in the order delivered: on a full queue they wait in one backlog that a single
     /// `engine-news` thread drains with a blocking `send`; `send` does not wait behind the backlog.
+    /// While the engine runs, its inputs are dropped only if the OS refuses to start the drainer thread; with no engine (never set, or stopped) they are discarded.
     /// Never blocks, never fails. Lock order: data lock -> backlog; `runtime` is taken and released
     /// (to clone the sender) before the backlog lock, which is never held across a blocking `send`.
     fn deliver(&self, input: Input) {
@@ -1090,8 +1088,8 @@ pub fn wizard_save(
     state: tauri::State<'_, AppState>,
     wired: u8,
 ) -> Result<(), String> {
-    // `Saved` goes out only once the engine has the new strip; if it cannot take the news now, the
-    // file is safe on disk and a restart still picks it up.
+    // The library was already handed to the engine by the save that adapted it; the strip change
+    // follows it in order (both go through `deliver`) and cannot be refused.
     // Library first (as `set_wired` does): a failed backup leaves strip.json and the library as they
     // were. If the strip write then fails, the adapted library stays (a retry with the same count
     // finds nothing left to adapt); the backup is kept.
@@ -1100,7 +1098,10 @@ pub fn wizard_save(
         &wizard_emit(&app),
         wired,
         |n| state.adapt_library(n).map(drop),
-        |cfg| state.hand_over(cfg),
+        |cfg| {
+            state.hand_over(cfg);
+            Ok(())
+        },
     )
 }
 
@@ -1810,32 +1811,41 @@ mod tests {
         assert!(dir.path().join("library.json.pre-10seg").exists());
     }
 
+    fn strip_cfg(segments: u8) -> strip_store::StripConfig {
+        strip_store::StripConfig {
+            id: "abc".into(),
+            name: "n".into(),
+            local_key: secrecy::SecretString::from("0123456789abcdef"),
+            segments,
+            reported: 10,
+            last_ip: None,
+        }
+    }
+
     #[test]
-    fn a_retried_save_still_hands_the_engine_the_saved_library() {
+    fn the_wizard_strip_reaches_the_engine_when_the_queue_is_full() {
+        let (state, rx) = full_queue();
+        state.hand_over(strip_cfg(6));
+        assert!(matches!(rx.recv(), Ok(Input::PopoverShown)));
+        assert!(matches!(rx.recv(), Ok(Input::StripChanged(c)) if c.segments == 6));
+    }
+
+    #[test]
+    fn a_wizard_save_tells_the_engine_the_library_once_then_the_strip() {
         let (_dir, state) = lib_state();
         state.save_library(state.library()).unwrap();
-        assert!(state.adapt_library(6).unwrap().is_some());
-        // The retry: the library is already adapted, so there is nothing new to adapt.
-        assert_eq!(state.adapt_library(6).unwrap(), None);
-        let (tx, rx) = std::sync::mpsc::sync_channel(4);
+        let (tx, rx) = std::sync::mpsc::sync_channel(8);
         state.set_runtime(RuntimeHandle {
             tx,
             done: std::sync::mpsc::sync_channel(1).1,
         });
-        let cfg = strip_store::StripConfig {
-            id: "abc".into(),
-            name: "n".into(),
-            local_key: secrecy::SecretString::from("0123456789abcdef"),
-            segments: 6,
-            reported: 10,
-            last_ip: None,
-        };
-        state.hand_over(cfg).unwrap();
-        match rx.recv() {
-            Ok(Input::Library(l)) => assert_eq!(l.segments(), 6),
-            _ => panic!("the library goes first"),
-        }
-        assert!(matches!(rx.recv(), Ok(Input::StripChanged(_))));
+        assert!(state.adapt_library(6).unwrap().is_some());
+        // The retry: nothing left to adapt, and the engine already has the library.
+        assert_eq!(state.adapt_library(6).unwrap(), None);
+        state.hand_over(strip_cfg(6));
+        assert!(matches!(rx.try_recv(), Ok(Input::Library(l)) if l.segments() == 6));
+        assert!(matches!(rx.try_recv(), Ok(Input::StripChanged(_))));
+        assert!(rx.try_recv().is_err(), "nothing else is queued");
     }
 
     #[test]
