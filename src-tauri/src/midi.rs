@@ -34,6 +34,10 @@ pub fn forward(
     msg: &[u8],
 ) {
     let Some(&status) = msg.first() else { return };
+    // These are the only bytes `light_core::clock` uses.
+    if !matches!(status, 0xF8 | 0xFA | 0xFB | 0xFC) {
+        return;
+    }
     let event = MidiEvent {
         at_us: clock.now_us(),
         status,
@@ -258,6 +262,48 @@ mod tests {
         }
         assert_eq!(dropped.load(Ordering::Relaxed), 3);
         assert_eq!(rx.try_iter().count(), 2);
+    }
+
+    #[test]
+    fn only_clock_bytes_reach_the_engine_queue() {
+        let (tx, rx) = sync_channel(16);
+        let dropped = AtomicU64::new(0);
+        let clock = MonoClock::new();
+        let msgs: [&[u8]; 9] = [
+            &[0x90, 60, 100],
+            &[0xB0, 7, 127],
+            &[0xF0, 1, 2, 0xF7],
+            &[0xFE],
+            &[],
+            &[0xF8],
+            &[0xFA],
+            &[0xFB],
+            &[0xFC],
+        ];
+        for m in msgs {
+            forward(&tx, &dropped, &AtomicU64::new(0), &clock, m);
+        }
+        let got: Vec<u8> = rx
+            .try_iter()
+            .filter_map(|i| match i {
+                Input::Midi(e) => Some(e.status),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(got, [0xF8, 0xFA, 0xFB, 0xFC]);
+        assert_eq!(dropped.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn a_full_queue_does_not_count_other_messages_as_dropped() {
+        let (tx, _rx) = sync_channel(1);
+        let dropped = AtomicU64::new(0);
+        let clock = MonoClock::new();
+        forward(&tx, &dropped, &AtomicU64::new(0), &clock, &[0xF8]);
+        forward(&tx, &dropped, &AtomicU64::new(0), &clock, &[0xB0, 7, 127]);
+        assert_eq!(dropped.load(Ordering::Relaxed), 0);
+        forward(&tx, &dropped, &AtomicU64::new(0), &clock, &[0xF8]);
+        assert_eq!(dropped.load(Ordering::Relaxed), 1);
     }
 
     struct Fake(std::cell::RefCell<Vec<String>>);
