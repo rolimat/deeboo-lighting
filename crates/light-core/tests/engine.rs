@@ -1178,6 +1178,46 @@ fn zero_lead_still_flashes_when_the_tick_beats_the_deadline() {
     assert!(white >= 4 && dark >= 4, "{sent:?}");
 }
 
+/// 120 BPM, zero lead, only clock bytes (the runtime skips the timer when a newer tick is queued).
+/// `early_us`: the tick before each pulse arrives that much early. Returns the base time and sends.
+fn clock_only_run(early_us: u64) -> (u64, Vec<(u64, PaintCommand)>) {
+    let mut s = Sim::with_lead(20_833, 0);
+    s.start();
+    let out = s.e.calibrate(s.now, true);
+    s.record(s.now, out);
+    let base = s.now;
+    let mark = s.sends.len();
+    for i in 0..24 * 6u64 {
+        s.now = base + i * s.tick_us - if i % 12 == 11 { early_us } else { 0 };
+        s.byte(0xF8, &mut none);
+    }
+    (base, s.sends[mark..].to_vec())
+}
+
+#[test]
+fn a_send_the_last_tick_missed_goes_out_with_the_pulse() {
+    let (_, sent) = clock_only_run(2_000);
+    let white = sent.iter().filter(|(_, c)| is_white(c)).count();
+    let dark = sent
+        .iter()
+        .filter(|(_, c)| matches!(c, PaintCommand::Eraser { .. }))
+        .count();
+    assert!(white >= 4 && dark >= 4, "{sent:?}");
+}
+
+#[test]
+fn at_120_bpm_a_zero_lead_send_goes_out_one_tick_before_its_step() {
+    let (base, sent) = clock_only_run(0);
+    let late: Vec<_> = sent
+        .iter()
+        .filter(|(t, _)| *t >= base + 24 * 20_833)
+        .collect();
+    assert!(late.len() >= 8, "{sent:?}");
+    for (t, c) in late {
+        assert_ne!((t - base) % (12 * 20_833), 0, "{c:?} left at a pulse time");
+    }
+}
+
 #[test]
 fn calibrate_without_a_clock_flashes_at_120_bpm() {
     let mut s = sim125();

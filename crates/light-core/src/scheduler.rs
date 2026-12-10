@@ -9,8 +9,10 @@ use crate::scene::{apply, diff};
 /// Minimum gap between two messages to the strip.
 pub const MESSAGE_GAP_US: u64 = 125_000;
 
-/// Sends go out at least this long before their step (one MIDI tick at 125 BPM). With no lead a
-/// step's send time is the next half pulse, which replans and would drop it before it went out.
+/// Lower bound of the lead: sends go out at least this long before their step (one MIDI tick at
+/// 125 BPM). The engine raises it to one MIDI tick at the current tempo, and a tick sends what is
+/// due before its pulse replans. With no lead a step's send time is the next half pulse, which
+/// replans and would drop it before it went out.
 pub const MIN_LEAD_US: u64 = 20_000;
 
 /// Matches no real scene, so the next diff repaints everything.
