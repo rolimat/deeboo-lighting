@@ -440,7 +440,13 @@ impl AppState {
         }
         new.validate().map_err(|e| e.to_string())?;
         library_store::assign_ids(current, &mut new).map_err(str::to_string)?;
-        library_store::save(&path, &new).map_err(|e| {
+        // A step of the live selection is not an edit: it must not push real edits out of the backups.
+        let rotate = Library {
+            active_set: new.active_set,
+            active_palette: new.active_palette,
+            ..current.clone()
+        } != new;
+        library_store::save(&path, &new, rotate).map_err(|e| {
             log::warn!("library not saved: {e}");
             "library not saved".to_string()
         })?;
@@ -1712,7 +1718,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state = AppState::default();
         let path = dir.path().join("library.json");
-        crate::library_store::save(&path, &crate::library_store::seeded_builtin(10)).unwrap();
+        crate::library_store::save(&path, &crate::library_store::seeded_builtin(10), true).unwrap();
         state.init_library(path, 10);
         (dir, state)
     }
@@ -2273,6 +2279,33 @@ mod tests {
         lib.sets.push(set);
         state.save_library(lib).unwrap();
         (dir, state)
+    }
+
+    #[test]
+    fn stepping_the_live_selection_keeps_the_backups_for_real_edits() {
+        let (dir, state) = two_set_state();
+        let one = dir.path().join("library.json.1");
+        let mut edited = state.library();
+        edited.palettes[0].1.name = "Edited".into();
+        state.save_library(edited).unwrap(); // a real edit: rotates
+        let backup = std::fs::read(&one).unwrap();
+        for _ in 0..6 {
+            state.select(Pick::Set, 1).unwrap();
+            state.select(Pick::Palette, 1).unwrap();
+        }
+        state.set_live_set(state.library().sets[0].id).unwrap();
+        assert_eq!(
+            std::fs::read(&one).unwrap(),
+            backup,
+            "the edit's backup survives"
+        );
+        assert!(!dir.path().join("library.json.2").exists());
+        let on_disk = crate::library_store::load(&dir.path().join("library.json"), 10, 8);
+        assert_eq!(
+            on_disk.active_set,
+            state.library().active_set,
+            "the selection is still saved"
+        );
     }
 
     #[test]
