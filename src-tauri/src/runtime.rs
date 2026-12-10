@@ -448,13 +448,7 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
             }
             Some(wanted) if wanted == crate::midi::VIRTUAL_PORT => {}
             Some(wanted) => {
-                let present = list.contains(&wanted);
-                let stale = !self.source_present
-                    || needs_reconnect(Some(&wanted), self.midi.connected_source().as_deref());
-                if present && stale {
-                    self.midi.reconnect(Some(&wanted));
-                }
-                self.source_present = present;
+                self.follow_source(&wanted, list.contains(&wanted));
             }
         }
         self.publisher.touch();
@@ -879,19 +873,22 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
     }
 
     /// midir keeps its connection object after the `CoreMIDI` endpoint vanishes, so ask the OS.
-    /// A stopped clock reconnects anyway: a recreated endpoint leaves a connection that is silent.
     fn check_midi_source(&mut self) {
         let Some(wanted) = external(self.settings.midi_source.as_deref()).map(String::from) else {
             return;
         };
-        self.source_present = self.midi.source_available(&wanted);
-        let connected = self.midi.connected_source();
-        if !self.source_present
-            || !self.last.playing
-            || needs_reconnect(Some(&wanted), connected.as_deref())
-        {
-            self.midi.reconnect(Some(&wanted));
+        let present = self.midi.source_available(&wanted);
+        self.follow_source(&wanted, present);
+    }
+
+    /// Connect a source that is present and not connected (or came back); then remember whether it is there.
+    fn follow_source(&mut self, wanted: &str, present: bool) {
+        let stale = !self.source_present
+            || needs_reconnect(Some(wanted), self.midi.connected_source().as_deref());
+        if present && stale {
+            self.midi.reconnect(Some(wanted));
         }
+        self.source_present = present;
     }
 
     fn apply_settings(&mut self, new: Settings, now_us: u64) {
@@ -1705,6 +1702,19 @@ mod tests {
     }
 
     #[test]
+    fn showing_a_window_while_stopped_leaves_a_live_source_alone() {
+        let (mut c, _rx, _) = core(false);
+        let calls = Rc::clone(&c.midi.reconnects);
+        c.midi.ports.borrow_mut().push(SOURCE.into());
+        c.handle(Input::PopoverShown, 0);
+        for at in 1..=3 {
+            c.handle(Input::PopoverShown, at);
+        }
+        assert_eq!(calls.borrow().len(), 1);
+        assert!(c.status().midi.ok);
+    }
+
+    #[test]
     fn lost_source_turns_red_and_reconnects_when_back() {
         let (mut c, _rx, _) = core(false);
         let calls = Rc::clone(&c.midi.reconnects);
@@ -1717,11 +1727,15 @@ mod tests {
         assert_eq!(c.midi.connected_source().as_deref(), Some(SOURCE));
         c.handle(Input::PopoverShown, 1);
         assert!(!c.status().midi.ok, "dot red while the source is gone");
-        // It comes back: the next show connects again (stopped clock reconnects anyway).
+        // It comes back: the next show connects again.
         ports.borrow_mut().push(SOURCE.into());
         c.handle(Input::PopoverShown, 2);
         assert!(c.status().midi.ok);
-        assert_eq!(calls.borrow().len(), 3);
+        assert_eq!(
+            calls.borrow().len(),
+            2,
+            "no reconnect while the source is gone"
+        );
     }
 
     fn sources(names: &[&str]) -> Input {
