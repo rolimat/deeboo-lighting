@@ -287,8 +287,12 @@ impl Engine {
         status: u8,
         detect: impl FnOnce(Option<Position>) -> Option<Moment>,
     ) -> Vec<PaintCommand> {
-        // A pulse replans, and what is already due must go out first.
-        let mut out = self.sched.due(now_us);
+        // A tick's pulse replans, so what is already due must go out first; Start and Stop drop it.
+        let mut out = if status == 0xF8 {
+            self.sched.due(now_us)
+        } else {
+            vec![]
+        };
         match self.clock.on_midi(now_us, status) {
             Some(ClockEvent::Pulse { at_us, pos }) => self.pulse(at_us, pos, detect),
             Some(ClockEvent::Stopped { .. }) => self.stopped(now_us),
