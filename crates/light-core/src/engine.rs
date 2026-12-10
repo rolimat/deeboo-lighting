@@ -303,11 +303,12 @@ impl Engine {
         out
     }
 
-    /// The configured lead, raised to one MIDI tick at the current tempo (12 ticks per half beat).
+    /// The configured lead, raised to one MIDI tick and a quarter at the current tempo (12 ticks per
+    /// half beat); the quarter keeps the tick before the pulse from arriving before the send is due.
     fn lead_us(&self) -> u64 {
         self.cfg
             .lead_us
-            .max(self.clock.half_period_us().map_or(0, |h| h / 12))
+            .max(self.clock.half_period_us().map_or(0, |h| h / 12 + h / 48))
     }
 
     pub fn on_deadline(&mut self, now_us: u64) -> Vec<PaintCommand> {

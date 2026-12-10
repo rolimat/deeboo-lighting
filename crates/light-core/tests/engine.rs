@@ -1214,7 +1214,7 @@ fn clock_only_run(
 
 #[test]
 fn a_send_the_last_tick_missed_goes_out_with_the_pulse() {
-    let (_, sent, _) = clock_only_run(2_000, None, None);
+    let (_, sent, _) = clock_only_run(8_000, None, None);
     let white = sent.iter().filter(|(_, c)| is_white(c)).count();
     let dark = sent
         .iter()
@@ -1241,10 +1241,47 @@ fn at_120_bpm_a_zero_lead_send_goes_out_one_tick_before_its_step() {
 }
 
 #[test]
+fn at_120_bpm_a_jittery_tick_still_sends_one_tick_before_its_step() {
+    // Same run, but the tick before each pulse is 1 ms early on even beats and 1 ms late on odd.
+    let mut s = Sim::with_lead(20_833, 0);
+    s.start();
+    let out = s.e.calibrate(s.now, true);
+    s.record(s.now, out);
+    let base = s.now;
+    let mark = s.sends.len();
+    for i in 0..24 * 6u64 {
+        let jitter = match (i % 12 == 11, (i / 12) % 2) {
+            (true, 0) => -1_000,
+            (true, _) => 1_000,
+            _ => 0,
+        };
+        s.now = (base + i * s.tick_us).saturating_add_signed(jitter);
+        s.byte(0xF8, &mut none);
+    }
+    let late: Vec<_> = s.sends[mark..]
+        .iter()
+        .filter(|(t, _)| *t >= base + 24 * 20_833)
+        .collect();
+    assert!(late.len() >= 8, "{late:?}");
+    for (t, c) in late {
+        let jitter = if ((t - base) / (12 * 20_833)).is_multiple_of(2) {
+            -1_000
+        } else {
+            1_000
+        };
+        assert_eq!(
+            (t - base).wrapping_add_signed(-jitter) % (12 * 20_833),
+            11 * 20_833,
+            "{c:?} did not leave with the tick before a pulse"
+        );
+    }
+}
+
+#[test]
 fn a_stop_drops_the_old_steps_due_send() {
     // The step planned at the pulse before is an eraser, due one tick before the Stop (which
     // arrives on a pulse, after a tick that came early): the Stop discards it unsent.
-    let (base, _, stopped) = clock_only_run(2_000, Some(60), None);
+    let (base, _, stopped) = clock_only_run(8_000, Some(60), None);
     let at = base + 60 * 20_833;
     assert!(
         stopped
@@ -1258,7 +1295,7 @@ fn a_stop_drops_the_old_steps_due_send() {
 fn a_start_drops_a_stale_due_send() {
     // The eraser due at tick 60 - 1 is still pending when the early tick 59 is replaced by a
     // Start. The first tick after the Start (which starts the count) must not send it.
-    let (base, sent, _) = clock_only_run(2_000, None, Some(59));
+    let (base, sent, _) = clock_only_run(8_000, None, Some(59));
     let at = base + 60 * 20_833;
     // The new show's first step is the white the strip already shows: nothing to send, and
     // above all not the stale eraser.

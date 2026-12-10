@@ -326,7 +326,7 @@ manda sobre esta sección):
    salta al estado del paso nuevo.
 5. **Compensación de latencia:** los envíos se adelantan respecto al beat, porque el clock permite saber cuándo cae el
    siguiente. Ajuste avanzado en ms, con un valor inicial a calibrar en la prueba de aceptación. El adelanto real nunca
-   baja de un tick MIDI al tempo actual (20 ms como mínimo, el tick a 125 BPM): con 0 ms el envío coincidía con el
+   baja de un tick MIDI y cuarto al tempo actual (el cuarto absorbe el jitter del clock; 20 ms como mínimo): con 0 ms el envío coincidía con el
    medio beat siguiente, que lo descartaba antes de salir, y la tira no cambiaba nunca. Además, cada tick envía antes
    lo que ya vence, para que el replan del pulso no lo descarte.
 6. El editor **avisa** en las columnas de la rejilla cuyo paso necesita más de un mensaje ("se verá en dos tiempos").
