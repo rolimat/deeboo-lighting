@@ -1,5 +1,5 @@
 //! IPC commands. The TypeScript side of every DTO here is generated into `ui/src/wire.ts` by `src-tauri/src/wire.rs`.
-//! Saving settings and telling the engine is one step inside `AppState::persist`; commands never send saved settings themselves.
+//! Saving and telling the engine is one step inside `AppState` (`persist` for settings, `save_into` for the library); commands never send saved data themselves.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::TrySendError;
@@ -339,6 +339,7 @@ impl AppState {
             return None;
         }
         *current = Library::builtin(segments);
+        self.deliver(Input::Library(Box::new(current.clone())));
         Some(current.clone())
     }
 
@@ -405,7 +406,7 @@ impl AppState {
         self.save_into(&mut current, lib).map(|l| Selection::of(&l))
     }
 
-    /// Validates, assigns ids to new entries, persists, then swaps. Any failure keeps the previous
+    /// Validates, assigns ids to new entries, persists, swaps, then tells the engine. Any failure keeps the previous
     /// library on disk and in memory; messages never echo the input.
     pub(crate) fn save_library(&self, mut new: Library) -> Result<Library, String> {
         let mut current = lock(&self.library);
@@ -416,6 +417,9 @@ impl AppState {
         self.save_into(&mut current, new)
     }
 
+    /// Validates, writes, swaps, then hands the library to the engine, all under the caller's library
+    /// lock, so saves are handed over in order; while the engine queue is full `deliver` does not
+    /// keep their arrival order. Lock order: `library` -> `library_path` -> `runtime`; never take `library` while holding `runtime`.
     fn save_into(&self, current: &mut Library, mut new: Library) -> Result<Library, String> {
         let path = lock(&self.library_path)
             .clone()
@@ -431,6 +435,7 @@ impl AppState {
             "library not saved".to_string()
         })?;
         *current = new.clone();
+        self.deliver(Input::Library(Box::new(new.clone())));
         Ok(new)
     }
 
@@ -674,34 +679,19 @@ pub fn get_library(state: tauri::State<'_, AppState>) -> Library {
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
 pub fn select_set(state: tauri::State<'_, AppState>, delta: i8) -> Result<Selection, String> {
-    select(&state, Pick::Set, delta)
+    state.select(Pick::Set, delta)
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
 pub fn select_palette(state: tauri::State<'_, AppState>, delta: i8) -> Result<Selection, String> {
-    select(&state, Pick::Palette, delta)
-}
-
-fn select(state: &AppState, pick: Pick, delta: i8) -> Result<Selection, String> {
-    let sel = state.select(pick, delta)?;
-    // Saved already: an engine that cannot take the news right now gets it a moment later.
-    state.deliver(Input::Library(Box::new(state.library())));
-    Ok(sel)
+    state.select(Pick::Palette, delta)
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
 pub fn set_live_set(state: tauri::State<'_, AppState>, id: u32) -> Result<Selection, String> {
-    let sel = state.set_live_set(id)?;
-    state.deliver(Input::Library(Box::new(state.library())));
-    Ok(sel)
-}
-
-fn save_to(state: &AppState, library: Library) -> Result<Library, String> {
-    let saved = state.save_library(library)?;
-    state.deliver(Input::Library(Box::new(saved.clone())));
-    Ok(saved)
+    state.set_live_set(id)
 }
 
 /// Entries whose id the stored library lacks are new; the saved library (with real ids) is returned.
@@ -711,7 +701,7 @@ pub fn save_library(
     state: tauri::State<'_, AppState>,
     library: Library,
 ) -> Result<Library, String> {
-    save_to(&state, library)
+    state.save_library(library)
 }
 
 /// Messages each step costs to reach from the previous one (the first from the last: it wraps),
@@ -1163,9 +1153,7 @@ impl AppState {
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
 pub fn set_wired_segments(state: tauri::State<'_, AppState>, n: u8) -> Result<Library, String> {
-    let lib = state.set_wired(n)?;
-    state.deliver(Input::Library(Box::new(lib.clone())));
-    Ok(lib)
+    state.set_wired(n)
 }
 
 /// The popover reports whether it is on screen (the engine publishes status only then).
@@ -1682,8 +1670,16 @@ mod tests {
     #[test]
     fn unsaved_builtin_library_follows_the_strip_but_a_saved_one_does_not() {
         let (dir, state) = lib_state();
+        let (tx, rx) = std::sync::mpsc::sync_channel(8);
+        state.set_runtime(RuntimeHandle {
+            tx,
+            done: std::sync::mpsc::sync_channel(1).1,
+        });
         assert_eq!(state.rebuild_unsaved_library(10), None, "same count");
+        assert!(rx.try_recv().is_err(), "nothing rebuilt, nothing told");
         let lib = state.rebuild_unsaved_library(12).expect("rebuilt");
+        assert!(matches!(rx.try_recv(), Ok(Input::Library(l)) if *l == lib && l.segments() == 12));
+        assert!(rx.try_recv().is_err());
         assert_eq!((lib.segments(), lib.validate()), (12, Ok(())));
         assert_eq!(state.library(), lib);
         assert_eq!(lib.sets[0].name, "Auto");
@@ -2087,13 +2083,75 @@ mod tests {
         );
     }
 
+    fn lib_state_with_engine(
+        cap: usize,
+    ) -> (
+        tempfile::TempDir,
+        AppState,
+        std::sync::mpsc::Receiver<Input>,
+    ) {
+        let (dir, state) = seeded_state();
+        let (tx, rx) = std::sync::mpsc::sync_channel(cap);
+        state.set_runtime(RuntimeHandle {
+            tx,
+            done: std::sync::mpsc::sync_channel(1).1,
+        });
+        (dir, state, rx)
+    }
+
+    #[test]
+    fn every_library_save_tells_the_engine_what_is_on_disk() {
+        let (dir, state, rx) = lib_state_with_engine(8);
+        let path = dir.path().join("library.json");
+        let told = |rx: &std::sync::mpsc::Receiver<Input>| match rx.try_recv() {
+            Ok(Input::Library(l)) => *l,
+            _ => panic!("not told"),
+        };
+        let saved = state.save_library(state.library()).unwrap();
+        assert_eq!(told(&rx), saved);
+        state.select(Pick::Palette, 1).unwrap();
+        assert_eq!(told(&rx), state.library());
+        state.set_live_set(state.library().sets[0].id).unwrap();
+        let last = told(&rx);
+        assert_eq!(last, state.library());
+        assert_eq!(
+            last,
+            crate::library_store::load(&path, 10, state.settings().phrase_bars)
+        );
+        assert!(rx.try_recv().is_err(), "told once per save");
+    }
+
+    #[test]
+    fn a_failed_library_save_tells_the_engine_nothing() {
+        let (_dir, state, rx) = lib_state_with_engine(8);
+        let mut bad = state.library();
+        bad.sequences[0].1.steps[0].roles.pop();
+        assert!(state.save_library(bad).is_err());
+        assert!(state.set_live_set(u32::MAX).is_err());
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_new_wired_count_tells_the_engine_the_library_before_the_strip() {
+        let (_dir, state) = state_with_strip(10, 10);
+        let (tx, rx) = std::sync::mpsc::sync_channel(8);
+        state.set_runtime(RuntimeHandle {
+            tx,
+            done: std::sync::mpsc::sync_channel(1).1,
+        });
+        let lib = state.set_wired(6).unwrap();
+        assert!(matches!(rx.try_recv(), Ok(Input::Library(l)) if *l == lib));
+        assert!(matches!(rx.try_recv(), Ok(Input::StripChanged(c)) if c.segments == 6));
+        assert!(rx.try_recv().is_err());
+    }
+
     #[test]
     fn select_and_save_succeed_when_the_queue_is_full() {
         let (dir, state) = lib_state();
         let (full, _rx) = full_queue();
         *lock(&state.runtime) = lock(&full.runtime).take();
-        assert!(select(&state, Pick::Set, 1).is_ok());
-        assert!(save_to(&state, state.library()).is_ok());
+        assert!(state.select(Pick::Set, 1).is_ok());
+        assert!(state.save_library(state.library()).is_ok());
         drop(dir);
     }
 
