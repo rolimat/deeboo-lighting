@@ -51,6 +51,8 @@ pub enum Input {
     StripChanged(StripConfig),
     /// The wizard needs the strip's single LAN connection (`true`) or lets it go (`false`).
     StripPause(bool),
+    /// The audio thread finished an open (or a failure); the answer is fetched with `AudioPort::opened`.
+    AudioOpened,
     Quit,
 }
 
@@ -74,7 +76,12 @@ pub struct AudioInfo {
 
 /// What the engine needs from audio capture; a fake in tests.
 pub trait AudioPort {
-    fn open(&mut self, device: Option<&str>) -> Result<AudioInfo, AudioError>;
+    /// Asks for the device and returns at once; the answer comes with `Input::AudioOpened`.
+    fn open(&mut self, device: Option<&str>);
+    /// The answer to the latest `open`, at most once; `None` if there is none yet or it belongs to
+    /// a request that was closed or replaced.
+    fn opened(&mut self) -> Option<Result<AudioInfo, AudioError>>;
+    /// Returns at once; whatever is open or opening is dropped.
     fn close(&mut self);
     /// Moves what the callback has pushed into `buf`, never past its capacity.
     fn drain(&mut self, buf: &mut Vec<f32>);
@@ -95,6 +102,8 @@ const STALL_BEATS: u8 = 8;
 #[derive(Clone, PartialEq)]
 enum Capture {
     Closed,
+    /// Asked for; the audio thread has not answered yet.
+    Opening,
     Open(String),
     /// Tried while wanted and failed; retried only after it was unwanted or the input changed.
     Failed,
@@ -500,7 +509,7 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
                     failed: true,
                     ..AudioStatus::default()
                 },
-                Capture::Closed => AudioStatus::default(),
+                Capture::Closed | Capture::Opening => AudioStatus::default(),
             },
             selection: self.library.as_ref().map_or_else(
                 || Selection::of(&Library::builtin(self.segments)),
@@ -588,47 +597,63 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
         }
     }
 
+    /// The audio thread answered: an open that is still wanted becomes the capture; any other
+    /// answer is stale (the audio thread has already dropped its stream).
+    fn audio_opened(&mut self) {
+        let Some(answer) = self.audio.opened() else {
+            return;
+        };
+        if self.capture != Capture::Opening {
+            return;
+        }
+        match answer {
+            Ok(info) => {
+                self.swap_detector_for_input();
+                if self.detect.as_ref().is_none_or(|d| d.rate != info.rate) {
+                    // The old detector's learning moves to the new one through the store.
+                    if let Some(old) = &self.detect {
+                        self.refs.put(
+                            &key_of(self.detect_key.as_deref()),
+                            old.moment.export_refs(),
+                        );
+                        self.refs_dirty = true;
+                    }
+                    let mut d = Detect::new(info.rate, detector_params(&self.settings));
+                    if let Some(e) = self.refs.inputs.get(&key_of(self.detect_key.as_deref())) {
+                        d.moment.import_refs(&e.refs);
+                    }
+                    self.detect = Some(d);
+                }
+                if let Some(d) = self.detect.as_mut() {
+                    d.fresh = true;
+                }
+                self.buf = Vec::with_capacity((info.rate * RING_SECONDS) as usize);
+                self.silent_beats = 0;
+                self.capture = Capture::Open(info.name);
+            }
+            Err(e) => {
+                log::warn!("audio not available: {e}");
+                self.capture = Capture::Failed;
+            }
+        }
+        self.publisher.touch();
+    }
+
     fn sync_capture(&mut self) {
         let s = &self.last;
         if capture_wanted(s.playing, s.auto, s.lights_on) {
             if self.capture != Capture::Closed {
                 return;
             }
-            match self.audio.open(self.settings.audio_input.as_deref()) {
-                Ok(info) => {
-                    self.swap_detector_for_input();
-                    if self.detect.as_ref().is_none_or(|d| d.rate != info.rate) {
-                        // The old detector's learning moves to the new one through the store.
-                        if let Some(old) = &self.detect {
-                            self.refs.put(
-                                &key_of(self.detect_key.as_deref()),
-                                old.moment.export_refs(),
-                            );
-                            self.refs_dirty = true;
-                        }
-                        let mut d = Detect::new(info.rate, detector_params(&self.settings));
-                        if let Some(e) = self.refs.inputs.get(&key_of(self.detect_key.as_deref())) {
-                            d.moment.import_refs(&e.refs);
-                        }
-                        self.detect = Some(d);
-                    }
-                    if let Some(d) = self.detect.as_mut() {
-                        d.fresh = true;
-                    }
-                    self.buf = Vec::with_capacity((info.rate * RING_SECONDS) as usize);
-                    self.silent_beats = 0;
-                    self.capture = Capture::Open(info.name);
-                }
-                Err(e) => {
-                    log::warn!("audio not available: {e}");
-                    self.capture = Capture::Failed;
-                }
-            }
+            self.audio.open(self.settings.audio_input.as_deref());
+            self.capture = Capture::Opening;
             self.publisher.touch();
         } else if self.capture != Capture::Closed {
             if matches!(self.capture, Capture::Open(_)) {
                 log::debug!("audio samples lost so far: {}", self.audio.overflow());
-                self.audio.close();
+            }
+            if self.capture != Capture::Failed {
+                self.audio.close(); // also drops an open still in progress
             }
             self.capture = Capture::Closed;
             self.level_db = None;
@@ -803,16 +828,8 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
                 self.publisher.touch();
             }
             Input::StripChanged(cfg) => self.strip_changed(cfg, now_us),
-            Input::StripPause(pause) => {
-                self.strip_paused = pause;
-                if pause {
-                    self.strip = StripStatus::Connecting;
-                }
-                if let Some(tx) = &self.strip_tx {
-                    let _ = tx.send(StripMsg::Pause(pause));
-                }
-                self.publisher.touch();
-            }
+            Input::StripPause(pause) => self.strip_pause(pause),
+            Input::AudioOpened => self.audio_opened(),
             Input::Quit => {
                 self.save_refs(now_us);
                 return false;
@@ -820,6 +837,17 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
         }
         self.after(now_us);
         true
+    }
+
+    fn strip_pause(&mut self, pause: bool) {
+        self.strip_paused = pause;
+        if pause {
+            self.strip = StripStatus::Connecting;
+        }
+        if let Some(tx) = &self.strip_tx {
+            let _ = tx.send(StripMsg::Pause(pause));
+        }
+        self.publisher.touch();
     }
 
     /// The flash overwrote the scene: forget what was sent so the plan repaints all of it.
@@ -1064,6 +1092,7 @@ pub fn spawn(
     };
     let midi_tx = tx.clone();
     let midi_watch_tx = tx.clone();
+    let audio_tx = tx.clone();
     let visible = app.state::<AppState>().visible_flag();
     let spawned = std::thread::Builder::new()
         .name("engine".into())
@@ -1085,7 +1114,7 @@ pub fn spawn(
                 segments,
                 strip_tx,
                 midi,
-                AudioIn::default(),
+                AudioIn::start(audio_tx),
                 emit,
                 clock.now_us(),
             );
@@ -1181,20 +1210,27 @@ mod tests {
         errored: bool,
         /// 0 reads as 48 kHz.
         rate: u32,
+        /// The answer to the latest `open`, until `opened` hands it out.
+        pending: Option<Result<AudioInfo, AudioError>>,
     }
 
     impl AudioPort for FakeAudio {
-        fn open(&mut self, _device: Option<&str>) -> Result<AudioInfo, AudioError> {
+        fn open(&mut self, _device: Option<&str>) {
             *self.opens.borrow_mut() += 1;
-            if self.fail {
-                return Err(AudioError::NoDevice);
-            }
-            Ok(AudioInfo {
-                rate: if self.rate == 0 { 48_000 } else { self.rate },
-                name: "Fake mic".into(),
-            })
+            self.pending = Some(if self.fail {
+                Err(AudioError::NoDevice)
+            } else {
+                Ok(AudioInfo {
+                    rate: if self.rate == 0 { 48_000 } else { self.rate },
+                    name: "Fake mic".into(),
+                })
+            });
+        }
+        fn opened(&mut self) -> Option<Result<AudioInfo, AudioError>> {
+            self.pending.take()
         }
         fn close(&mut self) {
+            self.pending = None;
             *self.closes.borrow_mut() += 1;
         }
         fn drain(&mut self, buf: &mut Vec<f32>) {
@@ -1918,12 +1954,70 @@ mod tests {
         assert!(!c.handle(Input::Quit, 0));
     }
 
-    fn start(c: &mut TestCore) {
+    /// Start and two beats of ticks, without the audio thread's answer.
+    fn start_ticks(c: &mut TestCore) {
         let midi = |at_us, status| Input::Midi(MidiEvent { at_us, status });
         c.handle(midi(0, 0xFA), 0);
         for i in 1..=48u64 {
             c.handle(midi(i * 20_000, 0xF8), i * 20_000);
         }
+    }
+
+    /// `start_ticks`, then the audio thread's answer arrives.
+    fn start(c: &mut TestCore) {
+        start_ticks(c);
+        c.handle(Input::AudioOpened, 48 * 20_000);
+    }
+
+    #[test]
+    fn ticks_and_paints_continue_while_the_capture_opens() {
+        let (mut c, mut rx, _) = core(true);
+        c.handle(Input::StripState(connected()), 0);
+        let opens = Rc::clone(&c.audio.opens);
+        start_ticks(&mut c);
+        assert_eq!(*opens.borrow(), 1, "one request, however many inputs");
+        let mut painted = false;
+        while let Ok(m) = rx.try_recv() {
+            painted |= matches!(m, StripMsg::Paint(..));
+        }
+        assert!(painted, "the strip is painted while the open is pending");
+        assert!(c.status().playing);
+        assert!(!c.status().audio.ok, "opening reads as closed");
+        c.handle(Input::AudioOpened, 1_000_000);
+        assert_eq!(c.status().audio.device.as_deref(), Some("Fake mic"));
+    }
+
+    #[test]
+    fn an_open_that_finishes_after_stop_is_ignored() {
+        let (mut c, _rx, _) = core(false);
+        let closes = Rc::clone(&c.audio.closes);
+        start_ticks(&mut c);
+        c.handle(
+            Input::Midi(MidiEvent {
+                at_us: 2_000_000,
+                status: 0xFC,
+            }),
+            2_000_000,
+        );
+        c.handle(Input::AudioOpened, 2_010_000);
+        let a = c.status().audio;
+        assert!(!a.ok && !a.failed, "{a:?}");
+        assert!(*closes.borrow() >= 1);
+        assert!(c.detect.is_none(), "the stale answer built nothing");
+    }
+
+    #[test]
+    fn an_open_failure_arriving_later_reports_no_audio() {
+        let (mut c, _rx, _) = core(false);
+        c.audio.fail = true;
+        let opens = Rc::clone(&c.audio.opens);
+        start_ticks(&mut c);
+        assert!(!c.status().audio.failed, "not known yet");
+        c.handle(Input::AudioOpened, 1_000_000);
+        let a = c.status().audio;
+        assert!(!a.ok && a.failed, "{a:?}");
+        assert_eq!(*opens.borrow(), 1, "no retry storm while playing");
+        assert!(c.status().playing);
     }
 
     #[test]
@@ -2252,6 +2346,7 @@ mod tests {
             }),
             at + 20_000,
         );
+        c.handle(Input::AudioOpened, at + 20_000);
     }
 
     #[test]
@@ -2354,7 +2449,9 @@ mod tests {
         c.set_meters(Box::new(move |e| s.borrow_mut().push(e.clone())));
         c.handle(Input::DetectionWatch(true), 0);
         tone_midi(&mut c, 0, 0xFA, 0.5);
-        for i in 1..=24 * 12u64 {
+        tone_midi(&mut c, 20_000, 0xF8, 0.5);
+        c.handle(Input::AudioOpened, 20_000);
+        for i in 2..=24 * 12u64 {
             tone_midi(&mut c, i * 20_000, 0xF8, 0.5);
         }
         tone_midi(&mut c, 6_000_000, 0xFC, 0.5);
@@ -2369,6 +2466,7 @@ mod tests {
             }),
             6_120_000,
         );
+        c.handle(Input::AudioOpened, 6_120_000);
         for i in 2..=25u64 {
             tone_midi(&mut c, 6_100_000 + i * 20_000, 0xF8, 0.0005);
         }
