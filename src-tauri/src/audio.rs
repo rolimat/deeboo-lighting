@@ -165,7 +165,14 @@ fn serve(
                 break;
             };
             let began = Instant::now();
-            let result = opener(device.as_deref());
+            // A panicking opener (cpal can, when a device vanishes mid-open) must still answer.
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                opener(device.as_deref())
+            }))
+            .unwrap_or_else(|_| {
+                log::error!("audio opener panicked");
+                Err(AudioError::Stream)
+            });
             log::debug!("audio input open took {} ms", began.elapsed().as_millis());
             if let Ok(newer) = requests.try_recv() {
                 req = newer; // superseded while opening: `result` drops its stream here
@@ -416,6 +423,31 @@ mod tests {
         let got = a.opened().unwrap().unwrap();
         assert_eq!((got.rate, got.name.as_str()), (44_100, "Test mic"));
         assert!(a.opened().is_none(), "an answer is handed out once");
+    }
+
+    #[test]
+    fn an_opener_that_panics_reports_a_failure() {
+        // The harness prints the panic message of the first call: expected.
+        let (tx, engine) = sync_channel(4);
+        let mut calls = 0;
+        let opener = move |_: Option<&str>| {
+            calls += 1;
+            assert!(calls > 1, "device vanished mid-open");
+            Ok((
+                Box::new(()) as Box<dyn Any>,
+                RingBuffer::new(1).1,
+                info(),
+                Arc::new(AtomicU64::new(0)),
+                Arc::new(AtomicBool::new(false)),
+            ))
+        };
+        let mut a = AudioIn::with_opener(tx, opener);
+        a.open(None);
+        assert!(matches!(engine.recv_timeout(GUARD), Ok(Input::AudioOpened)));
+        assert!(matches!(a.opened(), Some(Err(AudioError::Stream))));
+        a.open(None); // the thread survived
+        assert!(matches!(engine.recv_timeout(GUARD), Ok(Input::AudioOpened)));
+        assert!(matches!(a.opened(), Some(Ok(_))));
     }
 
     #[test]
