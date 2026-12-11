@@ -706,3 +706,41 @@ fn an_empty_or_missing_or_odd_qr_token_is_a_decode_error() {
         );
     }
 }
+
+#[test]
+fn a_duplicated_key_in_a_device_object_lets_the_last_value_win() {
+    let devs = list_with(&format!(
+        r#"[{{"id":"a","id":"a","name":"x","name":"y","local_key":"{GOOD_KEY}","local_key":"{GOOD_KEY}"}},{{"id":"strip","name":"Strip"}}]"#
+    ));
+    assert_eq!(devs.len(), 2);
+    assert_eq!(devs[0].name, "y");
+    assert!(devs[0].local_key.is_some());
+    assert_eq!(devs[1].id, "strip");
+}
+
+#[test]
+fn list_entries_that_are_not_objects_are_skipped() {
+    let devs = list_with(r#"[5,"x",null,[1],true,{"id":"a"}]"#);
+    assert_eq!(devs.len(), 1);
+    assert_eq!(devs[0].id, "a");
+}
+
+#[test]
+fn a_reply_that_is_valid_json_but_not_an_object_means_no_success() {
+    for body in ["null", "5", r#""x""#, "[true]"] {
+        let f = Fake::new(move |_| Ok(body.into()));
+        assert!(matches!(poll_login(&f, &code(), &qr()), Ok(None)), "{body}");
+        assert_eq!(
+            start_login(&f, &code()).err(),
+            Some(CloudError::Api {
+                code: "unknown".into()
+            }),
+            "{body}"
+        );
+    }
+    let f = Fake::new(|_| Ok("not json".into()));
+    assert_eq!(
+        poll_login(&f, &code(), &qr()).err(),
+        Some(CloudError::Decode)
+    );
+}

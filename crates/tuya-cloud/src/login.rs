@@ -3,14 +3,16 @@
 //! No token refresh: a session lives for seconds here and is always revoked via [`run_and_revoke`].
 //! Device keys and login tokens are parsed straight into `SecretString` fields (hand-written
 //! visitors, no `serde_json::Value`, no `untagged`/`flatten`), so no JSON value of a secret exists.
-//! Not wiped: the transport's reply string and serde's own scratch while it reads a string.
+//! Plain copies that remain (not wiped): the transport's reply string; `serde_json`'s scratch buffer
+//! while it reads an escaped string; the `X-token` header string in `signed_call`; the `hash_key`
+//! and `secret` strings derived from the refresh token; the request URLs, which carry the QR token
+//! and the User Code.
 
 use crate::CloudError;
 use crate::crypto;
 use crate::transport::{HttpRequest, Method, Transport};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
-use serde::de::value::MapAccessDeserializer;
 use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
@@ -166,9 +168,6 @@ impl<'de> Visitor<'de> for SecretVisitor {
     fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
         Ok((self.0)(&v).then(|| SecretString::from(v)))
     }
-    fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
-        d.deserialize_any(self)
-    }
     fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
         while a.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
         Ok(None)
@@ -184,63 +183,62 @@ fn non_empty<'de, D: Deserializer<'de>>(d: D) -> Result<Option<SecretString>, D:
     d.deserialize_any(SecretVisitor(|k| !k.is_empty()))
 }
 
-/// The non-secret fields stay plain JSON values (read with the lenient `text`/`as_bool` rules).
-#[derive(Deserialize)]
-struct RawDevice {
-    #[serde(default)]
-    id: Value,
-    #[serde(default)]
-    name: Value,
-    #[serde(default)]
-    category: Value,
-    #[serde(default)]
-    product_name: Value,
-    #[serde(default)]
-    online: Value,
-    #[serde(default, deserialize_with = "key_of_16")]
-    local_key: Option<SecretString>,
+/// `local_key` as read from a device object: the key visitor, never a `Value`.
+struct Key(Option<SecretString>);
+
+impl<'de> Deserialize<'de> for Key {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        key_of_16(d).map(Self)
+    }
 }
 
-/// One list entry: anything that is not an object (and so has nothing to show) is `None`.
-struct Entry(Option<RawDevice>);
+/// One list entry. The last value of a duplicated key wins; an entry that is not an object, or has
+/// no id (nothing to show or select), is `None`. The non-secret fields are read with the lenient
+/// `text`/`as_bool` rules.
+struct Entry(Option<CloudDevice>);
 
 impl<'de> Deserialize<'de> for Entry {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         struct V;
         impl<'de> Visitor<'de> for V {
-            type Value = Option<RawDevice>;
+            type Value = Option<CloudDevice>;
             fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 f.write_str("any JSON value")
             }
-            fn visit_map<A: MapAccess<'de>>(self, a: A) -> Result<Self::Value, A::Error> {
-                RawDevice::deserialize(MapAccessDeserializer::new(a)).map(Some)
+            fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
+                let [mut id, mut name, mut category, mut product, mut online] =
+                    [(); 5].map(|()| Value::Null);
+                let mut local_key = None;
+                while let Some(k) = a.next_key::<String>()? {
+                    match k.as_str() {
+                        "id" => id = a.next_value()?,
+                        "name" => name = a.next_value()?,
+                        "category" => category = a.next_value()?,
+                        "product_name" => product = a.next_value()?,
+                        "online" => online = a.next_value()?,
+                        "local_key" => local_key = a.next_value::<Key>()?.0,
+                        _ => {
+                            a.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+                let id = text(&id);
+                Ok((!id.is_empty()).then(|| CloudDevice {
+                    id,
+                    name: text(&name),
+                    category: text(&category),
+                    product_name: text(&product),
+                    online: online.as_bool().unwrap_or(false),
+                    local_key,
+                }))
             }
             fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
                 Ok(None)
-            }
-            fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
-                d.deserialize_any(self)
             }
             none_for_scalars!();
         }
         d.deserialize_any(V).map(Self)
     }
-}
-
-/// `None` when the entry has no id (nothing to show or select).
-fn into_device(raw: RawDevice) -> Option<CloudDevice> {
-    let id = text(&raw.id);
-    if id.is_empty() {
-        return None;
-    }
-    Some(CloudDevice {
-        id,
-        name: text(&raw.name),
-        category: text(&raw.category),
-        product_name: text(&raw.product_name),
-        online: raw.online.as_bool().unwrap_or(false),
-        local_key: raw.local_key,
-    })
 }
 
 impl CloudDevice {
@@ -297,7 +295,15 @@ struct Head {
     code: Value,
 }
 
+/// Text that is not JSON is `Decode`; valid JSON that is not an object has no `success` (as before).
 fn head(body: &str) -> Result<Head, CloudError> {
+    serde_json::from_str::<IgnoredAny>(body).map_err(|_| CloudError::Decode)?;
+    if !body.trim_start().starts_with('{') {
+        return Ok(Head {
+            success: Value::Null,
+            code: Value::Null,
+        });
+    }
     serde_json::from_str(body).map_err(|_| CloudError::Decode)
 }
 
@@ -544,12 +550,7 @@ pub fn list_devices(t: &dyn Transport, s: &Session) -> Result<Vec<CloudDevice>, 
         )?;
         let devs: Vec<Entry> = serde_json::from_str(&devs).map_err(|_| CloudError::Decode)?;
         let room = MAX_DEVICES.saturating_sub(out.len());
-        out.extend(
-            devs.into_iter()
-                .filter_map(|e| e.0)
-                .filter_map(into_device)
-                .take(room),
-        );
+        out.extend(devs.into_iter().filter_map(|e| e.0).take(room));
     }
     Ok(out)
 }
