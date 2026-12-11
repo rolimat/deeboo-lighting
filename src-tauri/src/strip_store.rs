@@ -511,6 +511,20 @@ mod tests {
     }
 
     #[test]
+    fn a_declined_edit_leaves_the_file_byte_identical() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("strip.json");
+        save(&p, &sample()).unwrap();
+        let before = fs::read(&p).unwrap();
+        let got = update(&p, |c| {
+            c.segments = 3;
+            false
+        });
+        assert!(matches!(got, Ok(None)));
+        assert_eq!(fs::read(&p).unwrap(), before);
+    }
+
+    #[test]
     fn update_on_a_missing_file_fails_and_creates_nothing() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path().join("strip.json");
