@@ -115,12 +115,14 @@ impl AppState {
         let Some(path) = lock(&self.library_path).clone().filter(|p| p.exists()) else {
             return Ok(None);
         };
-        let old = self.library();
-        if old.segments() == segments {
+        // One lock from the snapshot to the save: an editor save in between is not overwritten.
+        let mut cur = lock(&self.library);
+        if cur.segments() == segments {
             return Ok(None);
         }
-        backup_library(&path, old.segments())?;
-        self.save_library(with_wired(&old, segments)).map(Some)
+        backup_library(&path, cur.segments())?;
+        let resized = with_wired(&cur, segments);
+        self.save_into(&mut cur, resized).map(Some)
     }
 
     /// Tells the engine about the new strip. The library was already handed over by the save that
@@ -560,17 +562,21 @@ impl AppState {
             return Err("Wired segments must be between 1 and what the strip reports.".into());
         }
         cfg.segments = n;
-        let old = self.library();
-        if n < old.segments()
-            && lock(&self.library_path)
-                .as_deref()
-                .is_some_and(std::path::Path::exists)
-        {
-            let path = lock(&self.library_path).clone().unwrap_or_default();
-            backup_library(&path, old.segments())?;
-        }
-        // Library first: if it fails, strip.json is not left ahead of it.
-        let lib = self.save_library(with_wired(&self.library(), n))?;
+        // Library first: if it fails, strip.json is not left ahead of it. One lock from the
+        // snapshot to the save: an editor save in between is not overwritten.
+        let lib = {
+            let mut cur = lock(&self.library);
+            if n < cur.segments()
+                && lock(&self.library_path)
+                    .as_deref()
+                    .is_some_and(std::path::Path::exists)
+            {
+                let path = lock(&self.library_path).clone().unwrap_or_default();
+                backup_library(&path, cur.segments())?;
+            }
+            let resized = with_wired(&cur, n);
+            self.save_into(&mut cur, resized)?
+        };
         strip_store::save(&path, &cfg).map_err(|e| {
             log::warn!("strip file not saved: {e}");
             "Strip not saved.".to_string()
@@ -1061,6 +1067,31 @@ mod tests {
         assert_eq!(lib.validate(), Ok(()));
         assert!(state.set_wired(0).is_err());
         assert!(state.set_wired(11).is_err());
+    }
+
+    #[test]
+    fn a_resize_keeps_an_edit_saved_at_the_same_time() {
+        use std::sync::Barrier;
+        let (_dir, state) = state_with_strip(10, 10);
+        state.save_library(state.library()).unwrap();
+        for round in 0..200u32 {
+            let n = if round % 2 == 0 { 6 } else { 10 };
+            let name = format!("Edit {round}");
+            let barrier = Barrier::new(2);
+            std::thread::scope(|s| {
+                s.spawn(|| {
+                    let mut lib = state.library();
+                    lib.sets[0].name = name.clone();
+                    barrier.wait();
+                    state.save_library(lib).unwrap();
+                });
+                s.spawn(|| {
+                    barrier.wait();
+                    state.set_wired(n).unwrap();
+                });
+            });
+            assert_eq!(state.library().sets[0].name, name, "round {round}");
+        }
     }
 
     #[test]
