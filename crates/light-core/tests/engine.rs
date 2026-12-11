@@ -74,9 +74,16 @@ impl Sim {
         self.byte(0xFA, &mut |_| None);
     }
 
-    fn ticks(&mut self, n: u64, detect: &mut dyn FnMut(u64) -> Option<Moment>) {
+    fn run_ticks(
+        &mut self,
+        n: u64,
+        tick_first: bool,
+        detect: &mut dyn FnMut(u64) -> Option<Moment>,
+    ) {
         for _ in 0..n {
-            self.deadlines_until(self.now);
+            if !tick_first {
+                self.deadlines_until(self.now);
+            }
             self.byte(0xF8, detect);
             let next = self.now + self.tick_us;
             self.deadlines_until(next - 1);
@@ -84,14 +91,13 @@ impl Sim {
         }
     }
 
+    fn ticks(&mut self, n: u64, detect: &mut dyn FnMut(u64) -> Option<Moment>) {
+        self.run_ticks(n, false, detect);
+    }
+
     /// Like `ticks`, but each tick is handled before a deadline due at the same instant.
     fn ticks_first(&mut self, n: u64) {
-        for _ in 0..n {
-            self.byte(0xF8, &mut none);
-            let next = self.now + self.tick_us;
-            self.deadlines_until(next - 1);
-            self.now = next;
-        }
+        self.run_ticks(n, true, &mut none);
     }
 
     fn beats_of(&mut self, n: u64, detect: &mut dyn FnMut(u64) -> Option<Moment>) {
