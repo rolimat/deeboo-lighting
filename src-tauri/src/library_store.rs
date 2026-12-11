@@ -82,14 +82,21 @@ fn parse(path: &Path, text: &str, phrase_bars: u8) -> Result<Library, String> {
         .map_err(|e| describe(&e))
         .and_then(|mut l| {
             // Older files may reference another moment's sequence: keep the original beside it.
-            if l.drop_foreign_refs() {
-                if std::fs::copy(path, slot(path, ".refs")).is_ok() {
-                    log::warn!("library had references to another moment's sequence: dropped");
+            let dropped = l.drop_foreign_refs();
+            l.validate().map_err(|e| e.to_string())?;
+            if dropped {
+                if std::fs::copy(path, slot(path, ".refs")).is_err() {
+                    // The file stays as it is, so the next load retries the copy.
+                    log::warn!(
+                        "library references dropped in memory only: the original could not be copied"
+                    );
+                } else if let Err(e) = save(path, &l, false) {
+                    log::warn!("library had references to another moment's sequence: dropped, but not saved: {e}");
                 } else {
-                    log::warn!("library references dropped, but the original could not be copied");
+                    log::warn!("library had references to another moment's sequence: dropped");
                 }
             }
-            l.validate().map(|()| l).map_err(|e| e.to_string())
+            Ok(l)
         })
 }
 
@@ -384,7 +391,7 @@ mod tests {
     }
 
     #[test]
-    fn patterns_folded_together_by_aliases_are_listed_once_on_load() {
+    fn patterns_folded_together_by_aliases_are_kept_on_load() {
         use light_core::patterns::Pattern;
         let (_dir, p) = tmp();
         let mut v = serde_json::to_value(seeded_builtin(10)).unwrap();
@@ -399,8 +406,73 @@ mod tests {
             lib.sets[0].buildup.sequences,
             [
                 SeqRef::Pattern(Pattern::Strobe),
+                SeqRef::Pattern(Pattern::Strobe),
                 SeqRef::Pattern(Pattern::Converge)
             ]
+        );
+    }
+
+    #[test]
+    fn a_cleaned_library_is_saved_once() {
+        let (dir, p) = tmp();
+        let text = with(|v| {
+            let calm = v["sequences"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s[1]["moment"] == "calm")
+                .unwrap()[0]
+                .clone();
+            v["sets"][0]["rhythm"]["sequences"] = json!([{ "id": calm }]);
+        });
+        std::fs::write(&p, &text).unwrap();
+        let lib = load(&p, 10, 8);
+        let on_disk: Library = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+        assert_eq!(on_disk, lib, "the cleaned library is on disk");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("library.json.refs")).unwrap(),
+            text
+        );
+        assert_eq!(load(&p, 10, 8), lib);
+        assert!(
+            !dir.path().join("library.json.refs.1").exists(),
+            "no second copy"
+        );
+        assert!(!dir.path().join("library.json.1").exists(), "no rotation");
+    }
+
+    #[test]
+    fn a_failed_refs_copy_leaves_the_file_untouched() {
+        let (dir, p) = tmp();
+        let text = with(|v| {
+            let calm = v["sequences"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s[1]["moment"] == "calm")
+                .unwrap()[0]
+                .clone();
+            v["sets"][0]["rhythm"]["sequences"] = json!([{ "id": calm }]);
+        });
+        std::fs::write(&p, &text).unwrap();
+        // Directories in every slot: the copy fails even as root.
+        for i in 0..5 {
+            let n = if i == 0 {
+                "library.json.refs".to_string()
+            } else {
+                format!("library.json.refs.{i}")
+            };
+            std::fs::create_dir(dir.path().join(n)).unwrap();
+        }
+        let lib = load(&p, 10, 8);
+        assert_eq!(
+            lib.sets[0].rhythm.sequences,
+            [light_core::library::SeqRef::Generated]
+        );
+        assert_eq!(
+            std::fs::read_to_string(&p).unwrap(),
+            text,
+            "the original stays"
         );
     }
 
@@ -459,6 +531,32 @@ mod tests {
                 text
             );
         }
+    }
+
+    #[test]
+    fn an_invalid_library_with_foreign_refs_writes_no_refs_copy() {
+        let (dir, p) = tmp();
+        let text = with(|v| {
+            let calm = v["sequences"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s[1]["moment"] == "calm")
+                .unwrap()[0]
+                .clone();
+            v["sets"][0]["rhythm"]["sequences"] = json!([{ "id": calm }]);
+            v["shape"]["pieces"][0]["x"] = json!(1e30);
+        });
+        std::fs::write(&p, &text).unwrap();
+        assert_eq!(load(&p, 10, 8), Library::builtin(10));
+        // Like any invalid file: kept aside byte for byte, nothing else written.
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("library.json.bad")).unwrap(),
+            text
+        );
+        assert!(!p.exists());
+        assert!(!dir.path().join("library.json.refs").exists());
+        assert!(!dir.path().join("library.json.1").exists());
     }
 
     #[test]

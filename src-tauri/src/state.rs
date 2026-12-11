@@ -44,6 +44,8 @@ pub struct AppState {
     identify_at: Mutex<Option<std::time::Instant>>,
     /// Inputs `deliver` could not queue yet, in order (see `deliver`).
     backlog: Arc<Mutex<Backlog>>,
+    /// The backups already rotated in this launch: they rotate on the first real edit only.
+    rotated: AtomicBool,
 }
 
 #[derive(Default)]
@@ -68,6 +70,7 @@ impl Default for AppState {
             wizard: Wizard::default(),
             identify_at: Mutex::new(None),
             backlog: Arc::default(),
+            rotated: AtomicBool::new(false),
         }
     }
 }
@@ -112,12 +115,15 @@ impl AppState {
         let Some(path) = lock(&self.library_path).clone().filter(|p| p.exists()) else {
             return Ok(None);
         };
-        let old = self.library();
-        if old.segments() == segments {
+        // One lock from the snapshot to the save: an editor save in between is not overwritten.
+        let mut cur = lock(&self.library);
+        if cur.segments() == segments {
             return Ok(None);
         }
-        backup_library(&path, old.segments())?;
-        self.save_library(with_wired(&old, segments)).map(Some)
+        backup_library(&path, cur.segments())?;
+        let mut resized = with_wired(&cur, segments);
+        keep_live_valid(&mut resized);
+        self.save_into(&mut cur, resized).map(Some)
     }
 
     /// Tells the engine about the new strip. The library was already handed over by the save that
@@ -225,15 +231,18 @@ impl AppState {
         new.validate().map_err(|e| e.to_string())?;
         library_store::assign_ids(current, &mut new).map_err(str::to_string)?;
         // A step of the live selection is not an edit: it must not push real edits out of the backups.
-        let rotate = Library {
+        let real_edit = Library {
             active_set: new.active_set,
             active_palette: new.active_palette,
             ..current.clone()
         } != new;
+        // Once per launch: five quick edits must not push the previous session's state out of the backups.
+        let rotate = real_edit && !self.rotated.load(Ordering::Relaxed);
         library_store::save(&path, &new, rotate).map_err(|e| {
             log::warn!("library not saved: {e}");
             "library not saved".to_string()
         })?;
+        self.rotated.fetch_or(rotate, Ordering::Relaxed);
         *current = new.clone();
         self.deliver(Input::Library(Box::new(new.clone())));
         Ok(new)
@@ -545,31 +554,49 @@ fn with_wired(lib: &Library, n: u8) -> Library {
 }
 
 impl AppState {
-    /// Saves the wired count in `strip.json` (mode and key untouched), then resizes the shape and the
-    /// sequences like a re-pair does (`save_library`).
+    /// Resizes the shape and the sequences to `n` pieces and saves the library, then saves the wired
+    /// count in `strip.json` (mode and key untouched).
     pub(crate) fn set_wired(&self, n: u8) -> Result<Library, String> {
         let path = self.strip_path()?;
-        let mut cfg = strip_store::load(&path).map_err(|_| "No strip saved yet.".to_string())?;
+        let cfg = strip_store::load(&path).map_err(|_| "No strip saved yet.".to_string())?;
         if !(1..=cfg.reported).contains(&n) {
             return Err("Wired segments must be between 1 and what the strip reports.".into());
         }
-        cfg.segments = n;
-        let old = self.library();
-        if n < old.segments()
-            && lock(&self.library_path)
-                .as_deref()
-                .is_some_and(std::path::Path::exists)
-        {
-            let path = lock(&self.library_path).clone().unwrap_or_default();
-            backup_library(&path, old.segments())?;
-        }
-        // Library first: if it fails, strip.json is not left ahead of it.
-        let lib = self.save_library(with_wired(&self.library(), n))?;
-        strip_store::save(&path, &cfg).map_err(|e| {
-            log::warn!("strip file not saved: {e}");
-            "Strip not saved.".to_string()
-        })?;
-        self.deliver(Input::StripChanged(cfg));
+        // Library first: if it fails, strip.json is not left ahead of it. One lock from the
+        // snapshot to the save: an editor save in between is not overwritten.
+        let lib = {
+            let mut cur = lock(&self.library);
+            if n < cur.segments()
+                && lock(&self.library_path)
+                    .as_deref()
+                    .is_some_and(std::path::Path::exists)
+            {
+                let path = lock(&self.library_path).clone().unwrap_or_default();
+                backup_library(&path, cur.segments())?;
+            }
+            let mut resized = with_wired(&cur, n);
+            keep_live_valid(&mut resized);
+            self.save_into(&mut cur, resized)?
+        };
+        // Re-checked under the store lock: the file may have changed since the snapshot.
+        let saved = match strip_store::update(&path, |c| {
+            let ok = c.id == cfg.id && (1..=c.reported).contains(&n);
+            if ok {
+                c.segments = n;
+            }
+            ok
+        }) {
+            Ok(Some(saved)) => saved,
+            Ok(None) => {
+                log::warn!("strip file changed meanwhile, wired count not saved");
+                return Err("Strip not saved.".into());
+            }
+            Err(e) => {
+                log::warn!("strip file not saved: {e}");
+                return Err("Strip not saved.".into());
+            }
+        };
+        self.deliver(Input::StripChanged(saved));
         Ok(lib)
     }
 }
@@ -1058,6 +1085,52 @@ mod tests {
     }
 
     #[test]
+    fn a_resize_clears_a_pin_outside_the_live_set() {
+        let (_dir, state) = state_with_strip(10, 10);
+        let mut lib = state.library();
+        let mut club = lib.sets[0].clone();
+        club.id = 900;
+        club.palettes = vec![lib.palettes[0].0];
+        let outside = lib.palettes[1].0;
+        lib.sets.push(club);
+        let saved = state.save_library(lib).unwrap();
+        {
+            let mut cur = lock(&state.library);
+            cur.active_set = saved.sets[1].id;
+            cur.active_palette = Some(outside);
+        }
+        let lib = state.set_wired(6).unwrap();
+        assert_eq!(lib.active_palette, None);
+        assert_eq!(state.library().active_palette, None);
+    }
+
+    #[test]
+    fn a_resize_keeps_an_edit_saved_at_the_same_time() {
+        use std::sync::Barrier;
+        let (_dir, state) = state_with_strip(10, 10);
+        state.save_library(state.library()).unwrap();
+        // `backup_library` keeps at most 100 copies: 100 rounds = 50 shrinks stay under it.
+        for round in 0..100u32 {
+            let n = if round % 2 == 0 { 6 } else { 10 };
+            let name = format!("Edit {round}");
+            let barrier = Barrier::new(2);
+            std::thread::scope(|s| {
+                s.spawn(|| {
+                    let mut lib = state.library();
+                    lib.sets[0].name = name.clone();
+                    barrier.wait();
+                    state.save_library(lib).unwrap();
+                });
+                s.spawn(|| {
+                    barrier.wait();
+                    state.set_wired(n).unwrap();
+                });
+            });
+            assert_eq!(state.library().sets[0].name, name, "round {round}");
+        }
+    }
+
+    #[test]
     fn key_file_mode_stays_0600_after_resize() {
         use std::os::unix::fs::PermissionsExt;
         let (dir, state) = state_with_strip(10, 10);
@@ -1404,30 +1477,67 @@ mod tests {
     }
 
     #[test]
+    fn backups_rotate_on_the_first_edit_of_a_launch_only() {
+        let (dir, state) = lib_state();
+        let json = dir.path().join("library.json");
+        // L0 is saved by an earlier launch.
+        crate::library_store::save(&json, &Library::builtin(10), false).unwrap();
+        state.init_library(json.clone(), 10);
+        let rename = |state: &AppState, n: &str| {
+            let mut l = state.library();
+            l.palettes[0].1.name = n.into();
+            state.save_library(l).unwrap();
+        };
+        let l0 = std::fs::read(&json).unwrap();
+        for n in ["L1", "L2", "L3"] {
+            rename(&state, n);
+        }
+        let l3 = std::fs::read(&json).unwrap();
+        assert_eq!(
+            std::fs::read(dir.path().join("library.json.1")).unwrap(),
+            l0
+        );
+        assert!(!dir.path().join("library.json.2").exists());
+        let next = AppState::default();
+        next.init_library(json.clone(), 10);
+        rename(&next, "L4");
+        assert_eq!(
+            std::fs::read(dir.path().join("library.json.1")).unwrap(),
+            l3
+        );
+        assert_eq!(
+            std::fs::read(dir.path().join("library.json.2")).unwrap(),
+            l0
+        );
+    }
+
+    #[test]
     fn stepping_the_live_selection_keeps_the_backups_for_real_edits() {
-        let (dir, state) = two_set_state();
+        let (dir, first_launch) = two_set_state();
+        drop(first_launch);
+        // A new launch: stepping the selection comes first and must not rotate.
+        let state = AppState::default();
+        state.init_library(dir.path().join("library.json"), 10);
         let one = dir.path().join("library.json.1");
-        let mut edited = state.library();
-        edited.palettes[0].1.name = "Edited".into();
-        state.save_library(edited).unwrap(); // a real edit: rotates
-        let backup = std::fs::read(&one).unwrap();
         for _ in 0..6 {
             state.select(Pick::Set, 1).unwrap();
             state.select(Pick::Palette, 1).unwrap();
         }
         state.set_live_set(state.library().sets[0].id).unwrap();
-        assert_eq!(
-            std::fs::read(&one).unwrap(),
-            backup,
-            "the edit's backup survives"
-        );
-        assert!(!dir.path().join("library.json.2").exists());
+        assert!(!one.exists(), "a selection step is not an edit");
         let on_disk = crate::library_store::load(&dir.path().join("library.json"), 10, 8);
         assert_eq!(
             on_disk.active_set,
             state.library().active_set,
             "the selection is still saved"
         );
+        // The first real edit then rotates, and the backup holds the file as the launch left it
+        // (selection steps included, the edit not).
+        let before_edit = std::fs::read(dir.path().join("library.json")).unwrap();
+        let mut edited = state.library();
+        edited.palettes[0].1.name = "Edited".into();
+        state.save_library(edited).unwrap();
+        assert_eq!(std::fs::read(&one).unwrap(), before_edit);
     }
 
     #[test]

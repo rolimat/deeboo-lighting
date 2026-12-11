@@ -154,6 +154,36 @@ mod tests {
     }
 
     #[test]
+    fn the_largest_file_the_store_writes_still_fits_the_read_cap() {
+        let (_d, p) = tmp();
+        let awkward = [f32::MIN_POSITIVE, -1.234_567_9e-20, -130.0, 20.0, -0.1];
+        let ring = |i: usize| -> Vec<f32> { (0..MAX_RING).map(|j| awkward[(i + j) % 5]).collect() };
+        let mut f = RefsFile {
+            version: VERSION,
+            ..RefsFile::default()
+        };
+        for i in 0..MAX_INPUTS {
+            // 255 four-byte characters, distinct per input.
+            let key: String = std::iter::repeat_n('\u{1F3A7}', 254)
+                .chain(std::iter::once(char::from(b'a' + u8::try_from(i).unwrap())))
+                .collect();
+            f.put(
+                &key,
+                LearnedRefs {
+                    kick: ring(i),
+                    sub: ring(i + 1),
+                    high: ring(i + 2),
+                },
+            );
+        }
+        assert_eq!(f.inputs.len(), MAX_INPUTS);
+        save(&p, &f).unwrap();
+        let size = std::fs::metadata(&p).unwrap().len();
+        assert!(size < MAX_BYTES, "{size} bytes, cap {MAX_BYTES}");
+        assert_eq!(load(&p), f);
+    }
+
+    #[test]
     fn missing_file_loads_empty() {
         let (_d, p) = tmp();
         assert!(load(&p).inputs.is_empty());

@@ -263,16 +263,14 @@ impl Link for RealLink<'_> {
 
     fn remember(&self, cfg: &StripConfig, ip: Ipv4Addr) {
         let Some(path) = self.store else { return };
-        // Re-read so a newer segment count on disk is not overwritten by this task's copy.
-        let saved = strip_store::load(path)
-            .ok()
-            .filter(|c| c.id == cfg.id)
-            .map(|mut c| {
+        // Re-read under the store's lock so a newer segment count on disk is not overwritten.
+        let saved = strip_store::update(path, |c| {
+            c.id == cfg.id && {
                 c.last_ip = Some(ip);
-                c
-            })
-            .map(|c| strip_store::save(path, &c));
-        if !matches!(saved, Some(Ok(()))) {
+                true
+            }
+        });
+        if !matches!(saved, Ok(Some(_))) {
             log::warn!("strip address not saved");
         }
     }

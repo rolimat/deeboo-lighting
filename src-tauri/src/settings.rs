@@ -9,7 +9,7 @@ use std::path::Path;
 use light_core::detect::DetectorParams;
 use serde::{Deserialize, Serialize};
 
-const MAX_NAME: usize = 63;
+const MAX_NAME: usize = 255;
 /// A real file is under 1 KiB; a bigger one is hand-edited garbage and must not be read whole.
 const MAX_BYTES: u64 = 64 << 10;
 
@@ -158,11 +158,7 @@ impl Default for Settings {
 
 pub(crate) fn check_name(what: &str, name: Option<&String>) -> Result<(), String> {
     let Some(n) = name else { return Ok(()) };
-    if n.trim() != n
-        || n.is_empty()
-        || n.chars().count() > MAX_NAME
-        || n.chars().any(char::is_control)
-    {
+    if n.is_empty() || n.chars().count() > MAX_NAME || n.chars().any(char::is_control) {
         return Err(format!("invalid {what} name"));
     }
     Ok(())
@@ -530,9 +526,33 @@ mod tests {
         assert!(with("ok name").validate().is_ok());
         assert!(with("bad\nname").validate().is_err());
         assert!(with("").validate().is_err());
-        assert!(with(" padded").validate().is_err());
-        assert!(with(&"a".repeat(64)).validate().is_err());
-        assert!(with(&"a".repeat(63)).validate().is_ok());
+        assert!(with(&"a".repeat(256)).validate().is_err());
+        assert!(with(&"a".repeat(255)).validate().is_ok());
+    }
+
+    #[test]
+    fn a_name_with_a_trailing_space_is_accepted() {
+        let n = "USB Audio CODEC ";
+        assert!(on(Some(n)).validate().is_ok());
+        let midi = Settings {
+            midi_source: Some(n.into()),
+            ..Settings::default()
+        };
+        assert!(midi.validate().is_ok());
+    }
+
+    #[test]
+    fn check_name_refuses_tab_nul_and_next_line_but_accepts_only_spaces() {
+        for bad in ["a\tb", "a\0b", "a\u{85}b"] {
+            assert!(check_name("x", Some(&bad.to_string())).is_err(), "{bad:?}");
+        }
+        // The system may report a name of only spaces.
+        assert!(check_name("x", Some(&"   ".to_string())).is_ok());
+    }
+
+    #[test]
+    fn a_100_char_name_is_accepted() {
+        assert!(on(Some(&"a".repeat(100))).validate().is_ok());
     }
 
     fn on(input: Option<&str>) -> Settings {
@@ -661,7 +681,8 @@ mod tests {
         assert!(with("USB", ok).validate().is_ok());
         assert!(with(SYSTEM_DEFAULT, ok).validate().is_ok());
         assert!(with("bad\nname", ok).validate().is_err());
-        assert!(with(" x", ok).validate().is_err());
+        assert!(with("x ", ok).validate().is_ok());
+        assert!(with(&"x".repeat(256), ok).validate().is_err());
         assert!(
             with(
                 "USB",

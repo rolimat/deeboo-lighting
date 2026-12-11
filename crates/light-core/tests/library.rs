@@ -525,6 +525,47 @@ fn dropping_foreign_refs_keeps_the_rest_and_leaves_a_track_never_empty() {
 }
 
 #[test]
+fn repeated_refs_are_kept() {
+    use light_core::patterns::Pattern;
+    let mut l = seeded(4);
+    let a = l
+        .sequences
+        .iter()
+        .find(|(_, s)| s.moment == Moment::Rhythm)
+        .expect("one")
+        .0;
+    let track = vec![
+        SeqRef::Id(a),
+        SeqRef::Id(a),
+        SeqRef::Generated,
+        SeqRef::Generated,
+        SeqRef::Pattern(Pattern::Strobe),
+        SeqRef::Pattern(Pattern::Strobe),
+    ];
+    l.sets[0].rhythm.sequences = track.clone();
+    assert!(!l.drop_foreign_refs());
+    assert_eq!(l.sets[0].rhythm.sequences, track);
+}
+
+#[test]
+fn a_foreign_ref_is_dropped_and_repeats_stay() {
+    let mut l = seeded(4);
+    let id_of = |l: &Library, m| {
+        l.sequences
+            .iter()
+            .find(|(_, s)| s.moment == m)
+            .expect("one")
+            .0
+    };
+    let (a, other) = (id_of(&l, Moment::Rhythm), id_of(&l, Moment::Calm));
+    l.sets[0].rhythm.sequences = vec![SeqRef::Id(a), SeqRef::Id(other), SeqRef::Id(a)];
+    l.sets[0].buildup.sequences = vec![SeqRef::Id(other)];
+    assert!(l.drop_foreign_refs());
+    assert_eq!(l.sets[0].rhythm.sequences, [SeqRef::Id(a), SeqRef::Id(a)]);
+    assert_eq!(l.sets[0].buildup.sequences, [SeqRef::Generated]);
+}
+
+#[test]
 fn pad_to_bars_is_public() {
     use light_core::library::pad_to_bars;
     use light_core::model::Sequence;
