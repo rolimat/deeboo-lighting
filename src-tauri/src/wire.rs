@@ -255,7 +255,7 @@ fn library_cases() -> [serde_json::Value; 5] {
     ]
 }
 
-fn settings_cases() -> [serde_json::Value; 5] {
+fn settings_cases() -> [serde_json::Value; 6] {
     let sys = Settings {
         sensitivity: 7,
         calm_kick_db: 20.5,
@@ -307,6 +307,11 @@ fn settings_cases() -> [serde_json::Value; 5] {
             "the_uis_map_is_ignored",
             &mic_with_sys_remembered,
             &serde_json::json!({ "detectorByInput": serde_json::to_value(remembered("Other", &mic)).unwrap() }),
+        ),
+        settings_case(
+            "a_malformed_map_does_not_refuse_the_other_fields",
+            &mic_with_sys_remembered,
+            &serde_json::json!({ "leadMs": 50, "detectorByInput": { "X": { "sensitivity": 99 } } }),
         ),
     ]
 }

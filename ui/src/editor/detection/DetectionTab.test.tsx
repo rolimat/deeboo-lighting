@@ -703,3 +703,29 @@ it("the_pointer_keeps_meaning_the_same_dB_when_the_reference_moves_mid_drag", as
   const top = parseFloat(line("Highs climb").style.top);
   expect(Math.abs(top - 30)).toBeLessThan(2);
 });
+
+it("changing_moment_changes_right_after_a_drag_sends_both_in_one_patch", async () => {
+  await lane(1, climbing());
+  await act(async () => {
+    line("Highs climb").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }),
+    );
+  });
+  expect(api.setDetectionThresholds).not.toHaveBeenCalled();
+  await act(async () => {
+    const input = root.querySelector<HTMLInputElement>("input[type=range]");
+    if (input) {
+      input.value = "4";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
+  expect(api.patchSettings).toHaveBeenCalledTimes(1);
+  expect(api.patchSettings).toHaveBeenCalledWith({
+    calmKickDb: 14,
+    calmHighDb: 10,
+    riserDb: 7,
+    sensitivity: 9,
+  });
+  await act(async () => void (await vi.advanceTimersByTimeAsync(400)));
+  expect(api.setDetectionThresholds).not.toHaveBeenCalled();
+});

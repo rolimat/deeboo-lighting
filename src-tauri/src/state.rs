@@ -265,7 +265,7 @@ impl AppState {
         else {
             return Err("settings not valid".into());
         };
-        merged.extend(patch);
+        merged.extend(patch.into_iter().filter(|(k, _)| k != "detectorByInput"));
         let new = serde_json::from_value::<Settings>(serde_json::Value::Object(merged))
             .map_err(|_| "settings not valid")?;
         Self::persist(self, &mut cur, new)
@@ -1376,6 +1376,18 @@ mod tests {
                 "sensitivity": 9, "calmKickDb": 20.0, "calmHighDb": 10.0, "riserDb": 8.0 } } })))
             .unwrap();
         assert!(saved.detector_by_input.is_empty());
+    }
+
+    #[test]
+    fn a_patch_naming_a_malformed_detector_map_still_saves_its_other_fields() {
+        let (_dir, state, _rx) = settings_state(4);
+        let saved = state
+            .patch_settings(patch(serde_json::json!({ "leadMs": 50,
+                "detectorByInput": { "X": { "sensitivity": 99 } } })))
+            .unwrap();
+        assert_eq!(saved.lead_ms, 50);
+        assert!(saved.detector_by_input.is_empty());
+        assert_eq!(state.settings(), saved);
     }
 
     #[test]

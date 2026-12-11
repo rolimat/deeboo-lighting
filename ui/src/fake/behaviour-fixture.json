@@ -222,6 +222,61 @@
         "sensitivity": 3,
         "showInDock": "editor"
       }
+    },
+    {
+      "name": "a_malformed_map_does_not_refuse_the_other_fields",
+      "patch": {
+        "detectorByInput": {
+          "X": {
+            "sensitivity": 99
+          }
+        },
+        "leadMs": 50
+      },
+      "saved": {
+        "audioInput": "Mic",
+        "brightnessPct": 100,
+        "calmHighDb": 15.5,
+        "calmKickDb": 12.5,
+        "detectorByInput": {
+          "": {
+            "calmHighDb": 10.5,
+            "calmKickDb": 20.5,
+            "riserDb": 8.5,
+            "sensitivity": 7
+          }
+        },
+        "helpTooltips": true,
+        "leadMs": 50,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 3.5,
+        "sensitivity": 3,
+        "showInDock": "editor"
+      },
+      "stored": {
+        "audioInput": "Mic",
+        "brightnessPct": 100,
+        "calmHighDb": 15.5,
+        "calmKickDb": 12.5,
+        "detectorByInput": {
+          "": {
+            "calmHighDb": 10.5,
+            "calmKickDb": 20.5,
+            "riserDb": 8.5,
+            "sensitivity": 7
+          }
+        },
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 3.5,
+        "sensitivity": 3,
+        "showInDock": "editor"
+      }
     }
   ],
   "saveLibrary": [

@@ -216,7 +216,7 @@ mod tests {
             .flatten()
             .filter_map(|v| v.as_str())
             .collect();
-        // The editor reads the strip status and the library, edits the settings (Setup tab), drives the wizard and listens for events, and may destroy its own window once a pending save is flushed (close button); no other window or popover powers.
+        // The editor reads the strip status and the library, edits the settings (Setup tab), drives the wizard and listens for events, and may destroy a window once a pending save is flushed (close button); the permission takes a window label, so it also reaches the popover (UI only, no data or secret), which is accepted because the close handler needs it and the webview loads only bundled files under a strict CSP; no other window or popover powers.
         assert_eq!(
             perms,
             [

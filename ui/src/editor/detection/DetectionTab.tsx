@@ -166,8 +166,10 @@ export function DetectionTab({ onGoSetup }: { onGoSetup: () => void }) {
       );
     }, SEND_DELAY_MS);
   };
-  const save = (patch: Partial<Settings>) => {
+  const save = (change: Partial<Settings>) => {
     clearTimeout(timer.current);
+    // A threshold drag still on its timer goes in the same patch, not lost.
+    const patch = { ...pending.current, ...change };
     pending.current = null;
     setS({ ...s, ...patch });
     api.patchSettings(patch).then(
