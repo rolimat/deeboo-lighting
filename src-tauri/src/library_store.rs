@@ -88,6 +88,10 @@ fn parse(path: &Path, text: &str, phrase_bars: u8) -> Result<Library, String> {
                 } else {
                     log::warn!("library references dropped, but the original could not be copied");
                 }
+                // Without this the next load would find the same references and copy again.
+                if let Err(e) = save(path, &l, false) {
+                    log::warn!("cleaned library not saved, using it in memory: {e}");
+                }
             }
             l.validate().map(|()| l).map_err(|e| e.to_string())
         })
@@ -384,7 +388,7 @@ mod tests {
     }
 
     #[test]
-    fn patterns_folded_together_by_aliases_are_listed_once_on_load() {
+    fn patterns_folded_together_by_aliases_are_kept_on_load() {
         use light_core::patterns::Pattern;
         let (_dir, p) = tmp();
         let mut v = serde_json::to_value(seeded_builtin(10)).unwrap();
@@ -399,9 +403,39 @@ mod tests {
             lib.sets[0].buildup.sequences,
             [
                 SeqRef::Pattern(Pattern::Strobe),
+                SeqRef::Pattern(Pattern::Strobe),
                 SeqRef::Pattern(Pattern::Converge)
             ]
         );
+    }
+
+    #[test]
+    fn a_cleaned_library_is_saved_once() {
+        let (dir, p) = tmp();
+        let text = with(|v| {
+            let calm = v["sequences"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s[1]["moment"] == "calm")
+                .unwrap()[0]
+                .clone();
+            v["sets"][0]["rhythm"]["sequences"] = json!([{ "id": calm }]);
+        });
+        std::fs::write(&p, &text).unwrap();
+        let lib = load(&p, 10, 8);
+        let on_disk: Library = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+        assert_eq!(on_disk, lib, "the cleaned library is on disk");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("library.json.refs")).unwrap(),
+            text
+        );
+        assert_eq!(load(&p, 10, 8), lib);
+        assert!(
+            !dir.path().join("library.json.refs.1").exists(),
+            "no second copy"
+        );
+        assert!(!dir.path().join("library.json.1").exists(), "no rotation");
     }
 
     #[test]

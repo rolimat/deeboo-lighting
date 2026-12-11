@@ -243,9 +243,8 @@ fn unique_ids<'a>(field: &str, ids: impl Iterator<Item = &'a u32>) -> Result<(),
 
 impl Library {
     /// Removes references to another moment's sequence (a track left empty falls back to
-    /// `Generated`): old files may hold them and `validate` rejects them. Also lists each
-    /// reference once per moment (aliases fold removed patterns into existing ones). Returns
-    /// whether anything changed.
+    /// `Generated`): old files may hold them and `validate` rejects them. Repeats of any
+    /// reference are kept. Returns whether anything changed.
     pub fn drop_foreign_refs(&mut self) -> bool {
         let mut changed = false;
         let seqs = &self.sequences;
@@ -256,12 +255,6 @@ impl Library {
                 (&mut set.buildup, Moment::BuildUp),
             ] {
                 let before = m.sequences.len();
-                let mut seen = Vec::new();
-                m.sequences.retain(|r| {
-                    let new = !seen.contains(r);
-                    seen.push(*r);
-                    new
-                });
                 m.sequences.retain(|r| match r {
                     SeqRef::Id(id) => !seqs.iter().any(|(s, q)| s == id && q.moment != moment),
                     _ => true,

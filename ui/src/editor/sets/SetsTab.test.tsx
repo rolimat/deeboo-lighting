@@ -150,6 +150,12 @@ it("drop_appends_clip", async () => {
   expect(refs("rhythm")?.at(-1)).toEqual({ pattern: "crossPairs" });
 });
 
+it("the_same_sequence_dropped_twice_stays_twice_in_the_track", async () => {
+  await dragDrop(q("[data-drag-seq='13']"), q("[data-track='rhythm'] [data-zone]"));
+  await dragDrop(q("[data-drag-seq='13']"), q("[data-track='rhythm'] [data-zone]"));
+  expect(refs("rhythm")).toEqual([{ id: 10 }, { id: 13 }, { id: 13 }, { id: 13 }]);
+});
+
 it("pattern_browser_lists_33_grouped", async () => {
   const all = [...document.querySelectorAll("[data-drag-pattern]")]
     .filter((e) => e.getAttribute("data-drag-pattern") !== "any")
