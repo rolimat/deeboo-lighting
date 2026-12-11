@@ -82,18 +82,21 @@ fn parse(path: &Path, text: &str, phrase_bars: u8) -> Result<Library, String> {
         .map_err(|e| describe(&e))
         .and_then(|mut l| {
             // Older files may reference another moment's sequence: keep the original beside it.
-            if l.drop_foreign_refs() {
-                if std::fs::copy(path, slot(path, ".refs")).is_ok() {
-                    log::warn!("library had references to another moment's sequence: dropped");
+            let dropped = l.drop_foreign_refs();
+            l.validate().map_err(|e| e.to_string())?;
+            if dropped {
+                if std::fs::copy(path, slot(path, ".refs")).is_err() {
+                    // The file stays as it is, so the next load retries the copy.
+                    log::warn!(
+                        "library references dropped in memory only: the original could not be copied"
+                    );
+                } else if let Err(e) = save(path, &l, false) {
+                    log::warn!("library had references to another moment's sequence: dropped, but not saved: {e}");
                 } else {
-                    log::warn!("library references dropped, but the original could not be copied");
-                }
-                // Without this the next load would find the same references and copy again.
-                if let Err(e) = save(path, &l, false) {
-                    log::warn!("cleaned library not saved, using it in memory: {e}");
+                    log::warn!("library had references to another moment's sequence: dropped");
                 }
             }
-            l.validate().map(|()| l).map_err(|e| e.to_string())
+            Ok(l)
         })
 }
 
@@ -436,6 +439,41 @@ mod tests {
             "no second copy"
         );
         assert!(!dir.path().join("library.json.1").exists(), "no rotation");
+    }
+
+    #[test]
+    fn a_failed_refs_copy_leaves_the_file_untouched() {
+        let (dir, p) = tmp();
+        let text = with(|v| {
+            let calm = v["sequences"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s[1]["moment"] == "calm")
+                .unwrap()[0]
+                .clone();
+            v["sets"][0]["rhythm"]["sequences"] = json!([{ "id": calm }]);
+        });
+        std::fs::write(&p, &text).unwrap();
+        // Directories in every slot: the copy fails even as root.
+        for i in 0..5 {
+            let n = if i == 0 {
+                "library.json.refs".to_string()
+            } else {
+                format!("library.json.refs.{i}")
+            };
+            std::fs::create_dir(dir.path().join(n)).unwrap();
+        }
+        let lib = load(&p, 10, 8);
+        assert_eq!(
+            lib.sets[0].rhythm.sequences,
+            [light_core::library::SeqRef::Generated]
+        );
+        assert_eq!(
+            std::fs::read_to_string(&p).unwrap(),
+            text,
+            "the original stays"
+        );
     }
 
     #[test]
