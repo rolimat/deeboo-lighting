@@ -148,7 +148,8 @@ export const H = {
   // Setup
   midiInput: "Pick the app or device that sends the MIDI clock.",
   audioInput: "The input the detector listens to.",
-  leadInput: "How much earlier the app sends light, in milliseconds.",
+  leadInput:
+    "How much earlier the app sends light, in milliseconds. Below about one MIDI clock tick (20 to 50 ms, longer at slow tempos) a lower value changes nothing.",
   leadLater: "Send 10 ms later.",
   leadEarlier: "Send 10 ms earlier.",
   calibrate: "Flash the strip on every beat so you can match the light to the kick you hear.",
