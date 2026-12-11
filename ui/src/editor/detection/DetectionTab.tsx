@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Settings, Status } from "../../api";
-import { patchSettings } from "../state/settings";
 import { api, type DetectorEvent, type Thresholds } from "../api";
 import { help } from "../shell/Help";
 import { H } from "../help-texts";
@@ -167,11 +166,13 @@ export function DetectionTab({ onGoSetup }: { onGoSetup: () => void }) {
       );
     }, SEND_DELAY_MS);
   };
-  const save = (patch: Partial<Settings>) => {
+  const save = (change: Partial<Settings>) => {
     clearTimeout(timer.current);
+    // A threshold drag still on its timer goes in the same patch, not lost.
+    const patch = { ...pending.current, ...change };
     pending.current = null;
     setS({ ...s, ...patch });
-    patchSettings(patch).then(
+    api.patchSettings(patch).then(
       (v) => (setS(v), setError("")),
       (e) => setError(String(e)),
     );

@@ -16,8 +16,9 @@ import type { Section, Selection, Settings, Status, UiCommand } from "./wire";
 export const api = {
   getStatus: (): Promise<Status> => backend.invoke("get_status", {}),
   getSettings: (): Promise<Settings> => backend.invoke("get_settings", {}),
-  saveSettings: (settings: Settings): Promise<Settings> =>
-    backend.invoke("save_settings", { settings }),
+  /** Saves only the named fields; resolves to the stored settings. */
+  patchSettings: (patch: Partial<Settings>): Promise<Settings> =>
+    backend.invoke("patch_settings", { patch }),
   uiCommand: (cmd: UiCommand): Promise<void> => backend.invoke("ui_command", { cmd }),
   /** Steps the active set by -1 or 1 (wraps); resolves to the new selection. */
   selectSet: (delta: -1 | 1): Promise<Selection> => backend.invoke("select_set", { delta }),

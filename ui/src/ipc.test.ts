@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { api as popoverApi } from "./api";
 import { api as editorApi } from "./editor/api";
 import { COMMAND_NAMES } from "./fake/backend";
-import { backend } from "./ipc";
+import { backend, settleWithin } from "./ipc";
 
 // Not `new URL(.., import.meta.url)` inline: Vite would rewrite that into an asset import.
 const here = import.meta.url;
@@ -98,5 +98,39 @@ describe("ipc", () => {
     expect([...COMMAND_NAMES].sort()).toEqual(
       [...new Set([...allowed("popover.json"), ...allowed("editor.json")])].sort(),
     );
+  });
+});
+
+describe("settleWithin", () => {
+  it("resolves_when_the_work_settles", async () => {
+    vi.useFakeTimers();
+    let done = false;
+    const p = settleWithin(Promise.resolve(), 2000).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    await p;
+    vi.useRealTimers();
+  });
+
+  it("resolves_after_the_limit_when_the_work_hangs", async () => {
+    vi.useFakeTimers();
+    let done = false;
+    void settleWithin(new Promise<void>(() => {}), 2000).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(done).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it("resolves_when_the_work_rejects", async () => {
+    vi.useFakeTimers();
+    let done = false;
+    void settleWithin(Promise.reject(new Error("x")), 2000).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(done).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.useRealTimers();
   });
 });

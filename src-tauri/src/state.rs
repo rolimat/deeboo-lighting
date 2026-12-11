@@ -252,9 +252,23 @@ impl AppState {
         lock(&self.settings).clone()
     }
 
-    pub(crate) fn save_settings(&self, new: Settings) -> Result<Settings, String> {
-        // The lock spans swap and write so a concurrent save cannot interleave.
-        Self::persist(self, &mut lock(&self.settings), new)
+    /// Overlays the UI's changed fields on the current settings under one lock, so a field it
+    /// did not name keeps whatever another window or Rust set meanwhile. The patch is untrusted:
+    /// unknown keys and bad values fail the typed parse or `validate`, with a fixed message.
+    pub(crate) fn patch_settings(
+        &self,
+        patch: serde_json::Map<String, serde_json::Value>,
+    ) -> Result<Settings, String> {
+        let mut cur = lock(&self.settings);
+        let serde_json::Value::Object(mut merged) =
+            serde_json::to_value(&*cur).map_err(|_| "settings not valid")?
+        else {
+            return Err("settings not valid".into());
+        };
+        merged.extend(patch.into_iter().filter(|(k, _)| k != "detectorByInput"));
+        let new = serde_json::from_value::<Settings>(serde_json::Value::Object(merged))
+            .map_err(|_| "settings not valid")?;
+        Self::persist(self, &mut cur, new)
     }
 
     /// Edits the current settings and saves them under one lock: a concurrent edit of another
@@ -297,7 +311,7 @@ impl AppState {
     }
 
     /// The engine picked the only MIDI source by itself: keep it (a failed save is logged by
-    /// `save_settings`; the choice still holds until restart).
+    /// `save_settings_with`; the choice still holds until restart).
     pub fn remember_midi_source(&self, name: &str) {
         let _ = self.save_settings_with(|s| s.midi_source = Some(name.to_string()));
     }
@@ -711,30 +725,38 @@ mod tests {
         let state = AppState::default();
         state.init_settings(path.clone());
         let a = state
-            .save_settings(Settings {
-                audio_input: Some("A".into()),
-                sensitivity: 9,
-                ..state.settings()
+            .save_settings_with(|s| {
+                *s = Settings {
+                    audio_input: Some("A".into()),
+                    sensitivity: 9,
+                    ..s.clone()
+                }
             })
             .unwrap();
         assert_eq!(a.sensitivity, 5, "A is new: defaults");
         state
-            .save_settings(Settings {
-                sensitivity: 9,
-                ..a
+            .save_settings_with(|s| {
+                *s = Settings {
+                    sensitivity: 9,
+                    ..a
+                }
             })
             .unwrap();
         let sys = state
-            .save_settings(Settings {
-                audio_input: None,
-                ..state.settings()
+            .save_settings_with(|s| {
+                *s = Settings {
+                    audio_input: None,
+                    ..s.clone()
+                }
             })
             .unwrap();
         assert_eq!(sys.sensitivity, 5);
         let back = state
-            .save_settings(Settings {
-                audio_input: Some("A".into()),
-                ..state.settings()
+            .save_settings_with(|s| {
+                *s = Settings {
+                    audio_input: Some("A".into()),
+                    ..s.clone()
+                }
             })
             .unwrap();
         assert_eq!(back.sensitivity, 9);
@@ -1250,10 +1272,7 @@ mod tests {
         let (state, rx) = full_queue();
         state.init_settings(dir.path().join("settings.json"));
         let saved = state
-            .save_settings(Settings {
-                brightness_pct: 40,
-                ..state.settings()
-            })
+            .save_settings_with(|s| s.brightness_pct = 40)
             .expect("saved: a busy engine is not a failed save");
         let t = Thresholds {
             calm_kick_db: 11.0,
@@ -1283,19 +1302,100 @@ mod tests {
         assert!(rx.try_recv().is_err(), "told once");
     }
 
+    #[allow(clippy::needless_pass_by_value)] // call sites pass a `json!` temporary
+    fn patch(json: serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
+        json.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn a_patch_keeps_the_fields_it_does_not_name() {
+        let (dir, state, _rx) = settings_state(4);
+        state
+            .save_settings_with(|s| s.midi_source = Some("IAC".into()))
+            .unwrap();
+        let saved = state
+            .patch_settings(patch(serde_json::json!({ "leadMs": 50 })))
+            .unwrap();
+        assert_eq!(saved.lead_ms, 50);
+        assert_eq!(saved.midi_source.as_deref(), Some("IAC"));
+        assert_eq!(state.settings(), saved);
+        assert_eq!(settings::load(&dir.path().join("settings.json")), saved);
+    }
+
+    #[test]
+    fn a_patch_can_clear_a_name() {
+        let (_dir, state, _rx) = settings_state(4);
+        state
+            .save_settings_with(|s| s.midi_source = Some("IAC".into()))
+            .unwrap();
+        let saved = state
+            .patch_settings(patch(serde_json::json!({ "midiSource": null })))
+            .unwrap();
+        assert_eq!(saved.midi_source, None);
+    }
+
+    #[test]
+    fn a_patch_with_an_unknown_field_is_refused() {
+        let (_dir, state, rx) = settings_state(4);
+        let before = state.settings();
+        let err = state
+            .patch_settings(patch(serde_json::json!({ "leadMs": 50, "nope": 1 })))
+            .unwrap_err();
+        assert!(!err.contains("nope"), "fixed message, no echo: {err}");
+        assert_eq!(state.settings(), before);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_patch_out_of_range_changes_nothing() {
+        let (dir, state, rx) = settings_state(4);
+        let before = state.settings();
+        assert!(
+            state
+                .patch_settings(patch(serde_json::json!({ "leadMs": 501 })))
+                .is_err()
+        );
+        assert!(
+            state
+                .patch_settings(patch(serde_json::json!({ "leadMs": "x" })))
+                .is_err()
+        );
+        assert_eq!(state.settings(), before);
+        assert!(
+            !dir.path().join("settings.json").exists()
+                || settings::load(&dir.path().join("settings.json")) == before
+        );
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_patch_naming_the_detector_map_cannot_set_it() {
+        let (_dir, state, _rx) = settings_state(4);
+        let saved = state
+            .patch_settings(patch(serde_json::json!({ "detectorByInput": { "X": {
+                "sensitivity": 9, "calmKickDb": 20.0, "calmHighDb": 10.0, "riserDb": 8.0 } } })))
+            .unwrap();
+        assert!(saved.detector_by_input.is_empty());
+    }
+
+    #[test]
+    fn a_patch_naming_a_malformed_detector_map_still_saves_its_other_fields() {
+        let (_dir, state, _rx) = settings_state(4);
+        let saved = state
+            .patch_settings(patch(serde_json::json!({ "leadMs": 50,
+                "detectorByInput": { "X": { "sensitivity": 99 } } })))
+            .unwrap();
+        assert_eq!(saved.lead_ms, 50);
+        assert!(saved.detector_by_input.is_empty());
+        assert_eq!(state.settings(), saved);
+    }
+
     #[test]
     fn a_failed_settings_save_tells_the_engine_nothing() {
         let (_dir, state, rx) = settings_state(4);
         let before = state.settings();
         // 0 % is below the 10..=100 range of `Settings::validate`.
-        assert!(
-            state
-                .save_settings(Settings {
-                    brightness_pct: 0,
-                    ..before.clone()
-                })
-                .is_err()
-        );
+        assert!(state.save_settings_with(|s| s.brightness_pct = 0).is_err());
         assert_eq!(state.settings(), before);
         assert!(rx.try_recv().is_err());
     }

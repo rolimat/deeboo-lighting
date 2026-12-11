@@ -90,8 +90,8 @@ export const api = {
   setWiredSegments: (n: number): Promise<Library> => backend.invoke("set_wired_segments", { n }),
   getSettings: (): Promise<Settings> => backend.invoke("get_settings", {}),
   /** Applies at once (no undo); resolves to the stored settings. */
-  saveSettings: (settings: Settings): Promise<Settings> =>
-    backend.invoke("save_settings", { settings }),
+  patchSettings: (patch: Partial<Settings>): Promise<Settings> =>
+    backend.invoke("patch_settings", { patch }),
   listMidiSources: (): Promise<string[]> => backend.invoke("list_midi_sources", {}),
   listAudioInputs: (): Promise<string[]> => backend.invoke("list_audio_inputs", {}),
   /** The OS's MIDI sources changed (event `midi-sources`; no polling). */
@@ -99,6 +99,8 @@ export const api = {
     backend.listen("midi-sources", cb),
   /** Latency calibration: the strip flashes white on every beat while the clock plays, until `false`. */
   calibrateLatency: (on: boolean): Promise<void> => backend.invoke("calibrate_latency", { on }),
+  /** The window's close button: `cb` runs first, then the window closes (even if `cb` rejects). */
+  onCloseRequested: (cb: () => Promise<void>): Promise<() => void> => backend.onCloseRequested(cb),
   quit: (): Promise<void> => backend.invoke("quit", {}),
   /** The live readout; the backend pushes it on every change (event `status`). */
   getFullStatus: (): Promise<Status> => backend.invoke("get_status", {}),

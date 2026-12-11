@@ -223,3 +223,26 @@ it("a_library_edit_after_a_re_pair_keeps_the_new_segment_count", async () => {
   const sent = h.fake.calls("save_library").at(-1)?.library;
   expect(sent?.shape.pieces).toHaveLength(3);
 });
+
+it("quit_saves_the_pending_edit_first", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  await mount(root);
+  const click = (el?: Element) => act(async () => void (el as HTMLElement).click());
+  const tab = (name: string) =>
+    click([...root.querySelectorAll("[role=tab]")].find((b) => b.textContent === name));
+  await tab("Sets");
+  await click(
+    [...root.querySelectorAll("nav button")].find((b) => b.textContent?.includes("New set")),
+  );
+  await tab("Setup");
+  await settle();
+  expect(api.saveLibrary).not.toHaveBeenCalled();
+  await click(root.querySelector("button[aria-label='Quit Deeboo Lighting']") ?? undefined);
+  await settle();
+  expect(api.saveLibrary).toHaveBeenCalledTimes(1);
+  expect(api.quit).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(api.saveLibrary).mock.invocationCallOrder[0]).toBeLessThan(
+    vi.mocked(api.quit).mock.invocationCallOrder[0] ?? 0,
+  );
+});

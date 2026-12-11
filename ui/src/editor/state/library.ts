@@ -29,11 +29,19 @@ export function useLibrary() {
   const withLive = (l: Library): Library => ({ ...l, ...live.current });
 
   const dirty = useRef(false);
+  /** The save request being awaited, so close and Quit can wait for it. */
+  const inflight = useRef<Promise<void> | null>(null);
   const flush = useCallback(async () => {
     const h = hist.current;
     dirty.current = false;
     if (!h) return;
     const sent = rev.current;
+    const done = run(h, sent);
+    inflight.current = done;
+    await done;
+    if (inflight.current === done) inflight.current = null;
+  }, []);
+  const run = async (h: History<Library>, sent: number) => {
     try {
       const sentLib = withLive(h.present);
       const saved = await api.saveLibrary(sentLib);
@@ -56,9 +64,11 @@ export function useLibrary() {
       if (rev.current === sent && sameShape) setSave({ state: "saved" });
       bump();
     } catch (e) {
+      // Nothing newer was edited: the next blur, close, Quit or edit sends it again.
+      if (rev.current === sent) dirty.current = true;
       setSave({ state: "error", reason: String(e) });
     }
-  }, []);
+  };
 
   const schedule = useCallback(() => {
     rev.current += 1;
@@ -72,6 +82,7 @@ export function useLibrary() {
   /** Saves an edit still waiting for its 400 ms timer (before a command that replaces the library). */
   const flushNow = useCallback(async () => {
     clearTimeout(timer.current);
+    await inflight.current;
     if (dirty.current) await flush();
   }, [flush]);
 
@@ -89,9 +100,19 @@ export function useLibrary() {
     // An edit still on the 400 ms timer is saved when the window or the component goes away.
     const onUnload = () => void flushNow();
     window.addEventListener("beforeunload", onUnload);
+    // Switching away (the popover, another app) saves too; a no-op when nothing is pending.
+    window.addEventListener("blur", onUnload);
+    // The red button: Tauri waits for this save, then destroys the window.
+    let offClose: (() => void) | undefined;
+    api.onCloseRequested(flushNow).then(
+      (u) => (alive ? (offClose = u) : u()),
+      () => {},
+    );
     return () => {
       alive = false;
       window.removeEventListener("beforeunload", onUnload);
+      window.removeEventListener("blur", onUnload);
+      offClose?.();
       void flushNow();
     };
   }, [flushNow]);

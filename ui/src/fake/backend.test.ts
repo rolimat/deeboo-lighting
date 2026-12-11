@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { Library, Settings, Status } from "../wire";
 import { COMMAND_NAMES, createFakeBackend, FAKE_MARKER } from "./backend";
 import fixture from "./behaviour-fixture.json";
-import { defaultSettings } from "./defaults";
 
 describe("fake backend", () => {
   it("an_unknown_command_rejects", async () => {
@@ -11,8 +10,9 @@ describe("fake backend", () => {
 
   it("a_saved_setting_is_what_the_next_read_returns", async () => {
     const f = createFakeBackend();
-    const s = { ...defaultSettings(), brightnessPct: 42 };
-    expect((await f.invoke("save_settings", { settings: s })).brightnessPct).toBe(42);
+    expect((await f.invoke("patch_settings", { patch: { brightnessPct: 42 } })).brightnessPct).toBe(
+      42,
+    );
     expect((await f.invoke("get_settings", {})).brightnessPct).toBe(42);
   });
 
@@ -154,9 +154,9 @@ describe("fake backend", () => {
 
   it("mutating_a_sent_object_afterwards_does_not_change_the_fake", async () => {
     const f = createFakeBackend();
-    const settings = { ...defaultSettings(), brightnessPct: 42 };
-    await f.invoke("save_settings", { settings });
-    settings.brightnessPct = 1;
+    const patch = { brightnessPct: 42 };
+    await f.invoke("patch_settings", { patch });
+    patch.brightnessPct = 1;
     expect((await f.invoke("get_settings", {})).brightnessPct).toBe(42);
     const library = structuredClone(f.state.library);
     await f.invoke("save_library", { library });
@@ -184,10 +184,10 @@ describe("fake backend behaves like the Rust commands", () => {
       );
     });
 
-  for (const c of fixture.saveSettings)
-    it(`save_settings_${c.name}`, async () => {
+  for (const c of fixture.patchSettings)
+    it(`patch_settings_${c.name}`, async () => {
       const f = createFakeBackend({ settings: c.stored as unknown as Settings });
-      expect(await f.invoke("save_settings", { settings: c.sent as unknown as Settings })).toEqual(
+      expect(await f.invoke("patch_settings", { patch: c.patch as Partial<Settings> })).toEqual(
         c.saved,
       );
       expect(await f.invoke("get_settings", {})).toEqual(c.saved);

@@ -26,7 +26,7 @@ const base: Status = {
 };
 const st = (p: Partial<Status>): Status => ({ ...base, ...p });
 
-useFake(api, () => ({ settings: { ...settings } }));
+const h = useFake(api, () => ({ settings: { ...settings } }));
 
 let root: HTMLElement;
 let view: ReturnType<typeof mountPopover>;
@@ -194,7 +194,18 @@ it("brightness_slider_saves", async () => {
   slider.value = "40";
   slider.dispatchEvent(new Event("change"));
   await flush();
-  expect(api.saveSettings).toHaveBeenCalledWith({ ...settings, brightnessPct: 40 });
+  expect(api.patchSettings).toHaveBeenCalledWith({ brightnessPct: 40 });
+});
+
+it("a_brightness_change_does_not_revert_a_midi_source_picked_meanwhile", async () => {
+  await flush();
+  h.fake.state.settings.midiSource = "IAC";
+  const slider = byLabel("Brightness") as HTMLInputElement;
+  slider.value = "40";
+  slider.dispatchEvent(new Event("change"));
+  await flush();
+  expect(h.fake.state.settings.midiSource).toBe("IAC");
+  expect(h.fake.state.settings.brightnessPct).toBe(40);
 });
 
 it("no_settings_view_no_changes_slider", () => {

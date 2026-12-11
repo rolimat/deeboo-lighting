@@ -181,13 +181,7 @@ export function mountPopover(root: HTMLElement): { update: (status: Status) => v
   slider.min = "10";
   slider.max = "100";
   slider.setAttribute("aria-label", "Brightness");
-  // Each save reads the stored settings first, so it never overwrites a change made elsewhere.
-  slider.onchange = () =>
-    void run(
-      api
-        .getSettings()
-        .then((s) => api.saveSettings({ ...s, brightnessPct: Number(slider.value) })),
-    );
+  slider.onchange = () => void run(api.patchSettings({ brightnessPct: Number(slider.value) }));
   void run(api.getSettings().then((s) => (slider.value = String(s.brightnessPct))));
   const brightness = el("div", "row");
   brightness.append(el("span", "field-title", "Brightness"), slider);

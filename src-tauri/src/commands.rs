@@ -240,12 +240,12 @@ pub fn get_settings(state: tauri::State<'_, AppState>) -> Settings {
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub fn save_settings(
+pub fn patch_settings(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
-    settings: Settings,
+    patch: serde_json::Map<String, serde_json::Value>,
 ) -> Result<Settings, String> {
-    let saved = state.save_settings(settings)?;
+    let saved = state.patch_settings(patch)?;
     crate::editor_window::apply_dock(&app, app.get_webview_window("editor").is_some());
     Ok(saved)
 }

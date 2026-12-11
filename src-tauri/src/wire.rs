@@ -184,15 +184,17 @@ fn library_case(name: &str, stored: &Library, sent: &Library) -> serde_json::Val
     serde_json::json!({ "name": name, "stored": stored, "sent": sent, "saved": saved })
 }
 
-/// What the real `AppState::save_settings` returns for `sent` over a state that holds `stored`.
-fn settings_case(name: &str, stored: &Settings, sent: &Settings) -> serde_json::Value {
+/// What the real `AppState::patch_settings` returns for `patch` over a state that holds `stored`.
+fn settings_case(name: &str, stored: &Settings, change: &serde_json::Value) -> serde_json::Value {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
     crate::settings::save(&path, stored).unwrap();
     let state = crate::commands::AppState::default();
     state.init_settings(path);
-    let saved = state.save_settings(sent.clone()).unwrap();
-    serde_json::json!({ "name": name, "stored": stored, "sent": sent, "saved": saved })
+    let saved = state
+        .patch_settings(change.as_object().unwrap().clone())
+        .unwrap();
+    serde_json::json!({ "name": name, "stored": stored, "patch": change, "saved": saved })
 }
 
 fn library_cases() -> [serde_json::Value; 5] {
@@ -253,7 +255,7 @@ fn library_cases() -> [serde_json::Value; 5] {
     ]
 }
 
-fn settings_cases() -> [serde_json::Value; 4] {
+fn settings_cases() -> [serde_json::Value; 6] {
     let sys = Settings {
         sensitivity: 7,
         calm_kick_db: 20.5,
@@ -276,46 +278,47 @@ fn settings_cases() -> [serde_json::Value; 4] {
         detector_by_input: remembered("", &sys),
         ..mic.clone()
     };
+    let with_source = Settings {
+        midi_source: Some("IAC".into()),
+        ..mic.clone()
+    };
     [
         settings_case(
             "same_input_keeps_the_values",
             &mic,
-            &Settings {
-                sensitivity: 9,
-                brightness_pct: 50,
-                ..mic.clone()
-            },
+            &serde_json::json!({ "sensitivity": 9, "brightnessPct": 50 }),
+        ),
+        settings_case(
+            "a_patch_keeps_the_fields_it_does_not_name",
+            &with_source,
+            &serde_json::json!({ "leadMs": 50 }),
         ),
         settings_case(
             "a_new_input_gets_the_defaults_and_the_old_one_is_remembered",
             &sys,
-            &Settings {
-                audio_input: Some("Mic".into()),
-                ..sys.clone()
-            },
+            &serde_json::json!({ "audioInput": "Mic" }),
         ),
         settings_case(
             "going_back_restores_the_remembered_values",
             &mic_with_sys_remembered,
-            &Settings {
-                audio_input: None,
-                ..mic_with_sys_remembered.clone()
-            },
+            &serde_json::json!({ "audioInput": null }),
         ),
         settings_case(
             "the_uis_map_is_ignored",
             &mic_with_sys_remembered,
-            &Settings {
-                detector_by_input: remembered("Other", &mic),
-                ..mic_with_sys_remembered.clone()
-            },
+            &serde_json::json!({ "detectorByInput": serde_json::to_value(remembered("Other", &mic)).unwrap() }),
+        ),
+        settings_case(
+            "a_malformed_map_does_not_refuse_the_other_fields",
+            &mic_with_sys_remembered,
+            &serde_json::json!({ "leadMs": 50, "detectorByInput": { "X": { "sensitivity": 99 } } }),
         ),
     ]
 }
 
 fn behaviour_fixture() -> String {
     let mut text = serde_json::to_string_pretty(
-        &serde_json::json!({ "saveLibrary": library_cases(), "saveSettings": settings_cases() }),
+        &serde_json::json!({ "saveLibrary": library_cases(), "patchSettings": settings_cases() }),
     )
     .expect("serialize behaviour fixture");
     text.push('\n');

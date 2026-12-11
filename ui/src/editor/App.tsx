@@ -115,7 +115,7 @@ export function App() {
             <PalettesTab store={store} onActions={setActions} onGoSets={() => setTab("sets")} />
           )}
           {tab === "detection" && <DetectionTab onGoSetup={() => setTab("setup")} />}
-          {tab === "setup" && <SetupTab />}
+          {tab === "setup" && <SetupTab beforeQuit={store.flushNow} />}
           {tab === "strip" &&
             (strip?.kind === "connected" && !repair ? (
               <StripTab

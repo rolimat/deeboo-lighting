@@ -388,10 +388,13 @@ it("reset_to_defaults_is_one_call", async () => {
     reset?.click();
     await vi.advanceTimersByTimeAsync(0);
   });
-  expect(api.saveSettings).toHaveBeenCalledTimes(1);
-  expect(api.saveSettings).toHaveBeenCalledWith(
-    settings({ sensitivity: 5, calmKickDb: 16, calmHighDb: 12, riserDb: 5 }),
-  );
+  expect(api.patchSettings).toHaveBeenCalledTimes(1);
+  expect(api.patchSettings).toHaveBeenCalledWith({
+    sensitivity: 5,
+    calmKickDb: 16,
+    calmHighDb: 12,
+    riserDb: 5,
+  });
   expect(line("Kick drop").getAttribute("aria-valuenow")).toBe("16");
 });
 
@@ -405,7 +408,7 @@ it("reset_keeps_settings_changed_elsewhere_since_mount", async () => {
     reset?.click();
     await vi.advanceTimersByTimeAsync(0);
   });
-  expect(api.saveSettings).toHaveBeenLastCalledWith(
+  expect(h.fake.state.settings).toEqual(
     settings({
       lightsOn: false,
       brightnessPct: 30,
@@ -428,7 +431,7 @@ it("changes_slider_saves_sensitivity", async () => {
     }
     await vi.advanceTimersByTimeAsync(0);
   });
-  expect(api.saveSettings).toHaveBeenCalledWith(settings({ sensitivity: 9 }));
+  expect(api.patchSettings).toHaveBeenCalledWith({ sensitivity: 9 });
 });
 
 it("status_bar_greys_missing_clock_or_audio", async () => {
@@ -699,4 +702,30 @@ it("the_pointer_keeps_meaning_the_same_dB_when_the_reference_moves_mid_drag", as
   });
   const top = parseFloat(line("Highs climb").style.top);
   expect(Math.abs(top - 30)).toBeLessThan(2);
+});
+
+it("changing_moment_changes_right_after_a_drag_sends_both_in_one_patch", async () => {
+  await lane(1, climbing());
+  await act(async () => {
+    line("Highs climb").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }),
+    );
+  });
+  expect(api.setDetectionThresholds).not.toHaveBeenCalled();
+  await act(async () => {
+    const input = root.querySelector<HTMLInputElement>("input[type=range]");
+    if (input) {
+      input.value = "4";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
+  expect(api.patchSettings).toHaveBeenCalledTimes(1);
+  expect(api.patchSettings).toHaveBeenCalledWith({
+    calmKickDb: 14,
+    calmHighDb: 10,
+    riserDb: 7,
+    sensitivity: 9,
+  });
+  await act(async () => void (await vi.advanceTimersByTimeAsync(400)));
+  expect(api.setDetectionThresholds).not.toHaveBeenCalled();
 });

@@ -3,12 +3,11 @@ import { act } from "preact/test-utils";
 import { render } from "preact";
 
 import { api, type Status } from "../api";
-import { defaultSettings, defaultStatus } from "../../fake/defaults";
+import { defaultStatus } from "../../fake/defaults";
 import { settle, useFake } from "../../fake/vitest";
 import { TopBar } from "./TopBar";
 import { HelpProvider } from "./Help";
 
-const settings = defaultSettings();
 const h = useFake(api);
 const save = { state: "saved" as const };
 
@@ -64,8 +63,17 @@ it("help_toggle_persists", async () => {
   const help = root.querySelector<HTMLElement>("[aria-label='Help']");
   expect(help?.getAttribute("aria-pressed")).toBe("true");
   await act(async () => help?.click());
-  expect(api.saveSettings).toHaveBeenCalledWith({ ...settings, helpTooltips: false });
+  expect(api.patchSettings).toHaveBeenCalledWith({ helpTooltips: false });
   expect(help?.getAttribute("aria-pressed")).toBe("false");
+});
+
+it("help_toggle_does_not_revert_a_midi_source_picked_meanwhile", async () => {
+  const root = await mount(bar());
+  h.fake.state.settings.midiSource = "IAC";
+  await act(async () => root.querySelector<HTMLElement>("[aria-label='Help']")?.click());
+  await settle();
+  expect(h.fake.state.settings.midiSource).toBe("IAC");
+  expect(h.fake.state.settings.helpTooltips).toBe(false);
 });
 
 it("delete_asks_for_confirmation", async () => {

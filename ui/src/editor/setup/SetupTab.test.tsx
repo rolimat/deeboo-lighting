@@ -28,7 +28,7 @@ const mount = async (st: Status = status(), s: Settings = settings()) => {
   h.fake.state.status = st;
   h.fake.state.settings = s;
   await act(async () => {
-    render(<SetupTab />, root);
+    render(<SetupTab beforeQuit={() => Promise.resolve()} />, root);
     await new Promise((r) => setTimeout(r));
   });
   await settle();
@@ -39,7 +39,7 @@ const q = <T extends HTMLElement>(sel: string) => {
   return el;
 };
 const click = (el: HTMLElement) => act(async () => void el.click());
-const saved = () => h.fake.calls("save_settings").at(-1)?.settings;
+const saved = () => h.fake.calls("patch_settings").at(-1)?.patch;
 
 beforeEach(() => {
   root = document.createElement("div");
@@ -220,14 +220,14 @@ it("copy_never_names_midi_sync", async () => {
     expect(root.textContent).toContain(t);
 });
 
-it("a_save_keeps_settings_changed_elsewhere_since_mount", async () => {
+it("a_settings_change_does_not_revert_a_midi_source_picked_meanwhile", async () => {
   await mount();
   // The engine picked the clock source by itself after the tab opened.
   h.fake.state.settings = settings({ midiSource: "Clock A", brightnessPct: 40 });
   await click(q("button[aria-label='Send earlier by 10 ms more']"));
-  expect(saved()?.leadMs).toBe(110);
-  expect(saved()?.midiSource).toBe("Clock A");
-  expect(saved()?.brightnessPct).toBe(40);
+  expect(saved()).toEqual({ leadMs: 110 });
+  expect(h.fake.state.settings.midiSource).toBe("Clock A");
+  expect(h.fake.state.settings.brightnessPct).toBe(40);
 });
 
 it("virtual_port_is_saved_as_an_explicit_choice", async () => {
