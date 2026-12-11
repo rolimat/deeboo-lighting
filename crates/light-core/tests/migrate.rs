@@ -287,6 +287,20 @@ fn v2_pattern_refs_become_generated_even_unknown() {
 }
 
 #[test]
+fn v2_generated_between_other_refs_is_kept_not_deduplicated() {
+    let mut v = v2_json();
+    v["sets"][0]["rhythm"]["sequences"] =
+        json!([{"pattern": "snake"}, {"id": 1}, {"pattern": "strobe"}]);
+    v["sequences"] = json!([[1, {"name": "S", "moment": "rhythm",
+        "steps": [{"len": "four", "roles": vec!["principal"; 10]}]}]]);
+    let l = migrate(&v);
+    assert_eq!(
+        l.sets[0].rhythm.sequences,
+        [SeqRef::Generated, SeqRef::Id(1), SeqRef::Generated]
+    );
+}
+
+#[test]
 fn untouched_auto_set_gets_the_new_palettes() {
     let l = migrate(&v2_json());
     assert_eq!(names(&l), NEW);

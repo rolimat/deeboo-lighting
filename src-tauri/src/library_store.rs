@@ -534,6 +534,32 @@ mod tests {
     }
 
     #[test]
+    fn an_invalid_library_with_foreign_refs_writes_no_refs_copy() {
+        let (dir, p) = tmp();
+        let text = with(|v| {
+            let calm = v["sequences"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s[1]["moment"] == "calm")
+                .unwrap()[0]
+                .clone();
+            v["sets"][0]["rhythm"]["sequences"] = json!([{ "id": calm }]);
+            v["shape"]["pieces"][0]["x"] = json!(1e30);
+        });
+        std::fs::write(&p, &text).unwrap();
+        assert_eq!(load(&p, 10, 8), Library::builtin(10));
+        // Like any invalid file: kept aside byte for byte, nothing else written.
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("library.json.bad")).unwrap(),
+            text
+        );
+        assert!(!p.exists());
+        assert!(!dir.path().join("library.json.refs").exists());
+        assert!(!dir.path().join("library.json.1").exists());
+    }
+
+    #[test]
     fn largest_valid_library_survives_a_save_and_reload() {
         let mut lib = seeded_builtin(60);
         let seq = lib.sequences[0].1.clone();

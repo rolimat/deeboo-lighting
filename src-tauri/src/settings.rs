@@ -542,6 +542,15 @@ mod tests {
     }
 
     #[test]
+    fn check_name_refuses_tab_nul_and_next_line_but_accepts_only_spaces() {
+        for bad in ["a\tb", "a\0b", "a\u{85}b"] {
+            assert!(check_name("x", Some(&bad.to_string())).is_err(), "{bad:?}");
+        }
+        // The system may report a name of only spaces.
+        assert!(check_name("x", Some(&"   ".to_string())).is_ok());
+    }
+
+    #[test]
     fn a_100_char_name_is_accepted() {
         assert!(on(Some(&"a".repeat(100))).validate().is_ok());
     }
