@@ -29,6 +29,10 @@ pub const IDENTIFY_WINDOW: Duration = Duration::from_secs(120);
 /// Pause after a failed attempt so a broken socket cannot spin the loop.
 const RETRY_PAUSE: Duration = Duration::from_secs(1);
 
+/// Discovery windows before the wizard gives up and releases the strip.
+const SEARCH_ATTEMPTS: u32 = 3;
+const NOT_FOUND: &str =
+    "Could not find the strip on your wifi. Check it is on and on this network, then try again.";
 const NO_PAINT: &str = "No paint data received. The strip may not be compatible.";
 const UNUSABLE: &str =
     "Smart Life sent unusable data for this strip. Check it in Smart Life and try again.";
@@ -485,10 +489,15 @@ async fn lan_phase<L: Lan>(
     };
     emit(searching(false));
     let mut helped = false;
+    let mut misses = 0;
     let ip = loop {
         match lan.find(&device.id, FIND_WINDOW).await {
             Ok(ip) => break ip,
             Err(StripError::NotFound) => {
+                misses += 1;
+                if misses == SEARCH_ATTEMPTS {
+                    return Err((Step::Search, NOT_FOUND.to_owned()));
+                }
                 if !helped {
                     helped = true;
                     emit(searching(true));
@@ -686,6 +695,18 @@ mod tests {
             *l.windows.lock().unwrap(),
             [FIND_WINDOW, FIND_WINDOW, FIND_WINDOW, LISTEN_WINDOW]
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn searching_gives_up_after_three_windows() {
+        // `StripError` is not `Clone`: build the four misses one by one.
+        let l = lan((0..4).map(|_| Err(StripError::NotFound)).collect(), Ok(10));
+        let (emit, _log) = recorder();
+        let Err(e) = lan_phase(&l, dev(), SecretString::from(KEY), &emit).await else {
+            panic!("the search should give up");
+        };
+        assert_eq!(e, (Step::Search, NOT_FOUND.to_owned()));
+        assert_eq!(*l.windows.lock().unwrap(), [FIND_WINDOW; 3]);
     }
 
     #[tokio::test(start_paused = true)]
