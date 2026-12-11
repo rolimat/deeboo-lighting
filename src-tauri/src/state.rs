@@ -557,11 +557,10 @@ impl AppState {
     /// sequences like a re-pair does (`save_library`).
     pub(crate) fn set_wired(&self, n: u8) -> Result<Library, String> {
         let path = self.strip_path()?;
-        let mut cfg = strip_store::load(&path).map_err(|_| "No strip saved yet.".to_string())?;
+        let cfg = strip_store::load(&path).map_err(|_| "No strip saved yet.".to_string())?;
         if !(1..=cfg.reported).contains(&n) {
             return Err("Wired segments must be between 1 and what the strip reports.".into());
         }
-        cfg.segments = n;
         // Library first: if it fails, strip.json is not left ahead of it. One lock from the
         // snapshot to the save: an editor save in between is not overwritten.
         let lib = {
@@ -577,11 +576,17 @@ impl AppState {
             let resized = with_wired(&cur, n);
             self.save_into(&mut cur, resized)?
         };
-        strip_store::save(&path, &cfg).map_err(|e| {
-            log::warn!("strip file not saved: {e}");
+        let saved = strip_store::update(&path, |c| {
+            c.segments = n;
+            true
+        })
+        .ok()
+        .flatten()
+        .ok_or_else(|| {
+            log::warn!("strip file not saved");
             "Strip not saved.".to_string()
         })?;
-        self.deliver(Input::StripChanged(cfg));
+        self.deliver(Input::StripChanged(saved));
         Ok(lib)
     }
 }

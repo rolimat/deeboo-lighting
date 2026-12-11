@@ -6,6 +6,7 @@ use std::io::{self, Write};
 use std::net::Ipv4Addr;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -79,7 +80,7 @@ impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Missing => f.write_str("no strip saved yet"),
-            Self::Io => f.write_str("strip file cannot be read"),
+            Self::Io => f.write_str("strip file cannot be read or written"),
             Self::Mode => f.write_str("strip file mode must be 0600"),
             Self::Invalid(field) => write!(f, "strip file has an invalid {field}"),
         }
@@ -182,11 +183,44 @@ fn serialize(cfg: &StripConfig) -> io::Result<Zeroizing<Vec<u8>>> {
     Ok(bytes)
 }
 
+/// Every write of `strip.json` in this process holds it (the shared `.tmp` name is safe under it).
+static WRITE: Mutex<()> = Mutex::new(());
+
+fn write_lock() -> MutexGuard<'static, ()> {
+    WRITE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Atomic: temp file created 0600, written, fsynced, then renamed over `path`.
 ///
 /// # Errors
 /// Any I/O error; `path` needs a parent directory and a file name.
 pub fn save(path: &Path, cfg: &StripConfig) -> io::Result<()> {
+    let _guard = write_lock();
+    write(path, cfg)
+}
+
+/// Load, `edit`, save: one lock for the whole read-modify-write. Saves only when `edit` returns
+/// `true`; returns the saved config (`None` when `edit` declined).
+///
+/// # Errors
+/// The file is missing, unreadable or invalid, the edited config is invalid, or the write fails.
+pub fn update(
+    path: &Path,
+    edit: impl FnOnce(&mut StripConfig) -> bool,
+) -> Result<Option<StripConfig>, StoreError> {
+    let _guard = write_lock();
+    let mut cfg = load(path)?;
+    if !edit(&mut cfg) {
+        return Ok(None);
+    }
+    write(path, &cfg).map_err(|e| match e.kind() {
+        io::ErrorKind::InvalidInput => StoreError::Invalid("config"),
+        _ => StoreError::Io,
+    })?;
+    Ok(Some(cfg))
+}
+
+fn write(path: &Path, cfg: &StripConfig) -> io::Result<()> {
     cfg.validate()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e.to_string()))?;
     let bad = || {
@@ -399,6 +433,89 @@ mod tests {
         let back = load(&p).unwrap();
         assert_eq!((back.segments, back.reported), (8, 10));
         assert_eq!(mode(&p), 0o600);
+    }
+
+    fn sample() -> StripConfig {
+        StripConfig {
+            id: "abc".into(),
+            name: "n".into(),
+            local_key: SecretString::from(KEY),
+            segments: 5,
+            reported: 10,
+            last_ip: None,
+        }
+    }
+
+    #[test]
+    fn two_threads_updating_different_fields_both_survive() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("strip.json");
+        let ip = Ipv4Addr::new(192, 168, 1, 7);
+        let (mut lost, mut errors) = (0, 0);
+        for _ in 0..200 {
+            save(&p, &sample()).unwrap();
+            let barrier = std::sync::Barrier::new(2);
+            let (a, b) = std::thread::scope(|s| {
+                let a = s.spawn(|| {
+                    barrier.wait();
+                    update(&p, |c| {
+                        c.last_ip = Some(ip);
+                        true
+                    })
+                });
+                let b = s.spawn(|| {
+                    barrier.wait();
+                    update(&p, |c| {
+                        c.segments = 9;
+                        true
+                    })
+                });
+                (a.join().unwrap(), b.join().unwrap())
+            });
+            errors += usize::from(a.is_err()) + usize::from(b.is_err());
+            let back = load(&p).unwrap();
+            lost += usize::from(back.last_ip != Some(ip) || back.segments != 9);
+        }
+        assert_eq!((lost, errors), (0, 0));
+    }
+
+    #[test]
+    fn update_changes_one_field_and_keeps_the_rest() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("strip.json");
+        save(&p, &sample()).unwrap();
+        let got = update(&p, |c| {
+            c.segments = 7;
+            true
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(got.segments, 7);
+        let back = load(&p).unwrap();
+        assert_eq!(
+            (back.segments, back.reported, back.id.as_str()),
+            (7, 10, "abc")
+        );
+        assert_eq!(back.local_key.expose_secret(), KEY);
+        assert_eq!(mode(&p), 0o600);
+        // A declined edit saves nothing and returns None.
+        assert!(
+            update(&p, |c| {
+                c.segments = 3;
+                false
+            })
+            .unwrap()
+            .is_none()
+        );
+        assert_eq!(load(&p).unwrap().segments, 7);
+    }
+
+    #[test]
+    fn update_on_a_missing_file_fails_and_creates_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("strip.json");
+        assert!(matches!(update(&p, |_| true), Err(StoreError::Missing)));
+        assert_eq!(fs::read_dir(d.path()).unwrap().count(), 0);
     }
 
     #[test]
