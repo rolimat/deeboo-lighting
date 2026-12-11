@@ -346,7 +346,7 @@ manda sobre esta sección):
 3. **Encontrarla en la wifi:** discovery UDP, emparejando por ID → IP y versión; luego se conecta con la key.
    - Si no aparece, se explica en inglés que puede estar conectada solo por Bluetooth o en otra red, y cómo volver a
      añadirla en Smart Life en una wifi de 2,4 GHz.
-   - El asistente sigue buscando y avanza solo cuando la encuentra.
+   - El asistente busca durante unos 90 s (tres ventanas de 30 s) y avanza solo cuando la encuentra; si no, falla en el paso de búsqueda, suelta la tira y ofrece reintentar sin repetir el login.
 4. **Detectar segmentos:** "Open Smart Life, go to the paint screen and tap any segment". La app escucha el DP 61:
    - comprueba que el formato es el de §5.3;
    - toma **N del byte de cabecera**.

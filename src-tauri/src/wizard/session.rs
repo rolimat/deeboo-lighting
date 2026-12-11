@@ -29,7 +29,7 @@ pub const IDENTIFY_WINDOW: Duration = Duration::from_secs(120);
 /// Pause after a failed attempt so a broken socket cannot spin the loop.
 const RETRY_PAUSE: Duration = Duration::from_secs(1);
 
-/// Discovery windows before the wizard gives up and releases the strip.
+/// Discovery windows' worth of time before the wizard gives up and releases the strip.
 const SEARCH_ATTEMPTS: u32 = 3;
 const NOT_FOUND: &str =
     "Could not find the strip on your wifi. Check it is on and on this network, then try again.";
@@ -489,13 +489,12 @@ async fn lan_phase<L: Lan>(
     };
     emit(searching(false));
     let mut helped = false;
-    let mut misses = 0;
+    let started = tokio::time::Instant::now();
     let ip = loop {
         match lan.find(&device.id, FIND_WINDOW).await {
             Ok(ip) => break ip,
             Err(StripError::NotFound) => {
-                misses += 1;
-                if misses == SEARCH_ATTEMPTS {
+                if started.elapsed() >= FIND_WINDOW * SEARCH_ATTEMPTS {
                     return Err((Step::Search, NOT_FOUND.to_owned()));
                 }
                 if !helped {
@@ -608,6 +607,8 @@ mod tests {
         /// Runs once inside `connect`: lets a test act while the LAN step is still running.
         on_connect: Mutex<Option<Box<dyn FnOnce() + Send>>>,
         holds: Mutex<Vec<bool>>,
+        /// A miss takes its whole window, like the real search.
+        slow_misses: bool,
     }
 
     struct FakeConn(Arc<Mutex<Vec<(u8, u8)>>>);
@@ -621,11 +622,11 @@ mod tests {
     impl Lan for FakeLan {
         async fn find(&self, _: &str, window: Duration) -> Result<Ipv4Addr, StripError> {
             self.windows.lock().unwrap().push(window);
-            self.finds
-                .lock()
-                .unwrap()
-                .pop_front()
-                .unwrap_or(Err(StripError::NotFound))
+            let next = self.finds.lock().unwrap().pop_front();
+            if self.slow_misses && next.is_none() {
+                tokio::time::sleep(window).await;
+            }
+            next.unwrap_or(Err(StripError::NotFound))
         }
         async fn listen(
             &self,
@@ -698,15 +699,46 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn searching_gives_up_after_three_windows() {
-        // `StripError` is not `Clone`: build the four misses one by one.
-        let l = lan((0..4).map(|_| Err(StripError::NotFound)).collect(), Ok(10));
+    async fn windows_that_take_their_time_end_the_search_after_three() {
+        let l = FakeLan {
+            slow_misses: true,
+            ..FakeLan::default()
+        };
         let (emit, _log) = recorder();
         let Err(e) = lan_phase(&l, dev(), SecretString::from(KEY), &emit).await else {
             panic!("the search should give up");
         };
         assert_eq!(e, (Step::Search, NOT_FOUND.to_owned()));
         assert_eq!(*l.windows.lock().unwrap(), [FIND_WINDOW; 3]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn instant_misses_do_not_end_the_search_early() {
+        let l = FakeLan::default();
+        let (emit, log) = recorder();
+        let start = tokio::time::Instant::now();
+        let mut phase = std::pin::pin!(lan_phase(&l, dev(), SecretString::from(KEY), &emit));
+        assert!(
+            tokio::time::timeout(Duration::from_secs(60), &mut phase)
+                .await
+                .is_err(),
+            "still searching after a minute"
+        );
+        let Err(e) = phase.await else {
+            panic!("the search should give up");
+        };
+        assert_eq!(e, (Step::Search, NOT_FOUND.to_owned()));
+        assert!(start.elapsed() >= FIND_WINDOW * SEARCH_ATTEMPTS);
+        let kinds: Vec<_> = log
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|s| match s {
+                WizardState::Searching { help, .. } => format!("search:{help}"),
+                other => format!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(kinds, ["search:false", "search:true"]);
     }
 
     #[tokio::test(start_paused = true)]
