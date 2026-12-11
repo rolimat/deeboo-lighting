@@ -207,3 +207,33 @@ it("a_blur_while_a_save_is_in_flight_sends_no_second_save", async () => {
   expect(api.saveLibrary).toHaveBeenCalledTimes(1);
   await act(async () => release());
 });
+
+it("close_waits_for_a_save_already_in_flight", async () => {
+  let release: () => void = () => {};
+  f.fake.on("save_library", ({ library }) => new Promise((r) => (release = () => r(library))));
+  await act(async () => addPiece(1)());
+  await tick(400); // the debounced save starts and is held open
+  let closed = false;
+  void f.fake.requestClose().then(() => (closed = true));
+  await tick(0);
+  expect(closed).toBe(false);
+  await act(async () => release());
+  await tick(0);
+  expect(closed).toBe(true);
+  expect(f.fake.calls("save_library")).toHaveLength(1);
+});
+
+it("a_failed_save_is_retried_by_the_next_flush", async () => {
+  let fail = true;
+  f.fake.on("save_library", ({ library }) =>
+    fail ? Promise.reject("disk full") : Promise.resolve(library),
+  );
+  await act(async () => addPiece(1)());
+  await tick(400);
+  expect(h.save.state).toBe("error");
+  fail = false;
+  await act(async () => void (await f.fake.requestClose()));
+  expect(f.fake.calls("save_library")).toHaveLength(2);
+  expect(f.fake.calls("save_library")[1]?.library.shape.pieces).toHaveLength(1);
+  expect(h.save.state).toBe("saved");
+});

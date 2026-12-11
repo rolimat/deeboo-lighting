@@ -6,7 +6,7 @@ import { createFakeBackend, type FakeBackend, type FakeState } from "./backend";
 
 /**
  * Call at the top of a test file, before any other hook. Before each test: a fresh fake behind the seam
- * (only `invoke`, `listen`, `resizeWindow` are replaced) and a pass-through `vi.spyOn` on every function
+ * (only `invoke`, `listen`, `resizeWindow`, `onCloseRequested` are replaced) and a pass-through `vi.spyOn` on every function
  * of `api`, so the real facade runs while `vi.mocked(api.x)` overrides and call assertions still work.
  * After each test: the spies are restored and the real backend is back, completely.
  * The only file under `fake/` that may import `vitest`.

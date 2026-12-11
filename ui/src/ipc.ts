@@ -80,14 +80,27 @@ export interface Backend {
   onCloseRequested(cb: () => Promise<void>): Promise<() => void>;
 }
 
+const CLOSE_FLUSH_MS = 2000;
+
+/** Resolves when `work` settles (success or failure) or after `ms`, whichever comes first. */
+export function settleWithin(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((r) => (timer = setTimeout(r, ms)));
+  return Promise.race([
+    work.then(
+      () => {},
+      () => {},
+    ),
+    limit,
+  ]).finally(() => clearTimeout(timer));
+}
+
 /** Mutable on purpose: the dev mocks and tests `Object.assign` a fake over it. Facades look it up per call. */
 export const backend: Backend = {
   invoke: (cmd, args) => invoke(cmd, args),
   listen: (event, cb) => listen<Events[typeof event]>(event, (e) => cb(e.payload)),
   resizeWindow: (height) => getCurrentWindow().setSize(new LogicalSize(340, height)),
-  // Tauri destroys the window after this handler unless it calls preventDefault().
+  // Tauri destroys the window after this handler unless it calls preventDefault(); a save that never settles must not keep it open.
   onCloseRequested: (cb) =>
-    getCurrentWindow().onCloseRequested(async () => {
-      await cb().catch(() => {});
-    }),
+    getCurrentWindow().onCloseRequested(() => settleWithin(cb(), CLOSE_FLUSH_MS)),
 };
