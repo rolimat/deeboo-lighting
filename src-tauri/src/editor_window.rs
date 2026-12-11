@@ -222,7 +222,7 @@ mod tests {
             [
                 "allow-get-status",
                 "allow-get-settings",
-                "allow-save-settings",
+                "allow-patch-settings",
                 "allow-list-midi-sources",
                 "allow-list-audio-inputs",
                 "allow-get-library",

@@ -23,10 +23,7 @@ export function HelpProvider({ children }: { children: ComponentChildren }) {
   const toggle = () => {
     const next = !on;
     setOn(next);
-    void api
-      .getSettings()
-      .then((s) => api.saveSettings({ ...s, helpTooltips: next }))
-      .catch(() => setOn(!next));
+    void api.patchSettings({ helpTooltips: next }).catch(() => setOn(!next));
   };
   return (
     <Ctx.Provider value={{ on, toggle }}>

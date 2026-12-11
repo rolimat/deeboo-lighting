@@ -194,7 +194,8 @@ const table: { [K in keyof Commands]: Handler<K> } = {
     );
     return cannedSequence(pattern, moment ?? "rhythm");
   },
-  save_settings: ({ settings }, s) => (s.settings = saveSettings(s.settings, settings)),
+  patch_settings: ({ patch }, s) =>
+    (s.settings = saveSettings(s.settings, { ...s.settings, ...patch })),
   list_midi_sources: (_, s) => s.midiSources,
   list_audio_inputs: (_, s) => s.audioInputs,
   ui_command: ({ cmd }, s) => {

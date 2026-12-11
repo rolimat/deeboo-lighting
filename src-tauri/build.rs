@@ -11,7 +11,7 @@ const COMMANDS: &[&str] = &[
     "select_palette",
     "set_live_set",
     "pattern_sequence",
-    "save_settings",
+    "patch_settings",
     "list_midi_sources",
     "list_audio_inputs",
     "ui_command",

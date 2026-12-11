@@ -388,10 +388,13 @@ it("reset_to_defaults_is_one_call", async () => {
     reset?.click();
     await vi.advanceTimersByTimeAsync(0);
   });
-  expect(api.saveSettings).toHaveBeenCalledTimes(1);
-  expect(api.saveSettings).toHaveBeenCalledWith(
-    settings({ sensitivity: 5, calmKickDb: 16, calmHighDb: 12, riserDb: 5 }),
-  );
+  expect(api.patchSettings).toHaveBeenCalledTimes(1);
+  expect(api.patchSettings).toHaveBeenCalledWith({
+    sensitivity: 5,
+    calmKickDb: 16,
+    calmHighDb: 12,
+    riserDb: 5,
+  });
   expect(line("Kick drop").getAttribute("aria-valuenow")).toBe("16");
 });
 
@@ -405,7 +408,7 @@ it("reset_keeps_settings_changed_elsewhere_since_mount", async () => {
     reset?.click();
     await vi.advanceTimersByTimeAsync(0);
   });
-  expect(api.saveSettings).toHaveBeenLastCalledWith(
+  expect(h.fake.state.settings).toEqual(
     settings({
       lightsOn: false,
       brightnessPct: 30,
@@ -428,7 +431,7 @@ it("changes_slider_saves_sensitivity", async () => {
     }
     await vi.advanceTimersByTimeAsync(0);
   });
-  expect(api.saveSettings).toHaveBeenCalledWith(settings({ sensitivity: 9 }));
+  expect(api.patchSettings).toHaveBeenCalledWith({ sensitivity: 9 });
 });
 
 it("status_bar_greys_missing_clock_or_audio", async () => {

@@ -44,6 +44,7 @@ App and webview
 - [ ] Minimal Tauri capabilities per window: own commands only; no shell, fs or http plugin exposed to JS.
       All network I/O happens in Rust.
 - [ ] Every IPC input is validated in Rust: types, ranges (segments, DP 61 <= 255 bytes, steps, H/S/V, BPM), text lengths.
+  Settings arrive as `patch_settings` (a partial object, untrusted): it is overlaid on the stored settings, re-parsed as `Settings` (unknown keys refused) and passed through `validate`, with a fixed error message; a refused patch changes neither memory nor disk.
 - [ ] Config and library validated on load (schema version, limits). Invalid file: keep a copy, start with
       defaults, no data loss, no crash.
 - [ ] No type holding a secret derives ts_rs::TS; the wire test proves wire.ts has no `key`, `token`, `secret`, `password` or `user_code`.

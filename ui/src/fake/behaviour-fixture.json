@@ -1,4 +1,229 @@
 {
+  "patchSettings": [
+    {
+      "name": "same_input_keeps_the_values",
+      "patch": {
+        "brightnessPct": 50,
+        "sensitivity": 9
+      },
+      "saved": {
+        "audioInput": "Mic",
+        "brightnessPct": 50,
+        "calmHighDb": 15.5,
+        "calmKickDb": 12.5,
+        "detectorByInput": {},
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 3.5,
+        "sensitivity": 9,
+        "showInDock": "editor"
+      },
+      "stored": {
+        "audioInput": "Mic",
+        "brightnessPct": 100,
+        "calmHighDb": 15.5,
+        "calmKickDb": 12.5,
+        "detectorByInput": {},
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 3.5,
+        "sensitivity": 3,
+        "showInDock": "editor"
+      }
+    },
+    {
+      "name": "a_patch_keeps_the_fields_it_does_not_name",
+      "patch": {
+        "leadMs": 50
+      },
+      "saved": {
+        "audioInput": "Mic",
+        "brightnessPct": 100,
+        "calmHighDb": 15.5,
+        "calmKickDb": 12.5,
+        "detectorByInput": {},
+        "helpTooltips": true,
+        "leadMs": 50,
+        "lightsOn": true,
+        "midiSource": "IAC",
+        "phraseBars": 8,
+        "riserDb": 3.5,
+        "sensitivity": 3,
+        "showInDock": "editor"
+      },
+      "stored": {
+        "audioInput": "Mic",
+        "brightnessPct": 100,
+        "calmHighDb": 15.5,
+        "calmKickDb": 12.5,
+        "detectorByInput": {},
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": "IAC",
+        "phraseBars": 8,
+        "riserDb": 3.5,
+        "sensitivity": 3,
+        "showInDock": "editor"
+      }
+    },
+    {
+      "name": "a_new_input_gets_the_defaults_and_the_old_one_is_remembered",
+      "patch": {
+        "audioInput": "Mic"
+      },
+      "saved": {
+        "audioInput": "Mic",
+        "brightnessPct": 100,
+        "calmHighDb": 12.0,
+        "calmKickDb": 16.0,
+        "detectorByInput": {
+          "": {
+            "calmHighDb": 10.5,
+            "calmKickDb": 20.5,
+            "riserDb": 8.5,
+            "sensitivity": 7
+          }
+        },
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 5.0,
+        "sensitivity": 5,
+        "showInDock": "editor"
+      },
+      "stored": {
+        "audioInput": null,
+        "brightnessPct": 100,
+        "calmHighDb": 10.5,
+        "calmKickDb": 20.5,
+        "detectorByInput": {},
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 8.5,
+        "sensitivity": 7,
+        "showInDock": "editor"
+      }
+    },
+    {
+      "name": "going_back_restores_the_remembered_values",
+      "patch": {
+        "audioInput": null
+      },
+      "saved": {
+        "audioInput": null,
+        "brightnessPct": 100,
+        "calmHighDb": 10.5,
+        "calmKickDb": 20.5,
+        "detectorByInput": {
+          "Mic": {
+            "calmHighDb": 15.5,
+            "calmKickDb": 12.5,
+            "riserDb": 3.5,
+            "sensitivity": 3
+          }
+        },
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 8.5,
+        "sensitivity": 7,
+        "showInDock": "editor"
+      },
+      "stored": {
+        "audioInput": "Mic",
+        "brightnessPct": 100,
+        "calmHighDb": 15.5,
+        "calmKickDb": 12.5,
+        "detectorByInput": {
+          "": {
+            "calmHighDb": 10.5,
+            "calmKickDb": 20.5,
+            "riserDb": 8.5,
+            "sensitivity": 7
+          }
+        },
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 3.5,
+        "sensitivity": 3,
+        "showInDock": "editor"
+      }
+    },
+    {
+      "name": "the_uis_map_is_ignored",
+      "patch": {
+        "detectorByInput": {
+          "Other": {
+            "calmHighDb": 15.5,
+            "calmKickDb": 12.5,
+            "riserDb": 3.5,
+            "sensitivity": 3
+          }
+        }
+      },
+      "saved": {
+        "audioInput": "Mic",
+        "brightnessPct": 100,
+        "calmHighDb": 15.5,
+        "calmKickDb": 12.5,
+        "detectorByInput": {
+          "": {
+            "calmHighDb": 10.5,
+            "calmKickDb": 20.5,
+            "riserDb": 8.5,
+            "sensitivity": 7
+          }
+        },
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 3.5,
+        "sensitivity": 3,
+        "showInDock": "editor"
+      },
+      "stored": {
+        "audioInput": "Mic",
+        "brightnessPct": 100,
+        "calmHighDb": 15.5,
+        "calmKickDb": 12.5,
+        "detectorByInput": {
+          "": {
+            "calmHighDb": 10.5,
+            "calmKickDb": 20.5,
+            "riserDb": 8.5,
+            "sensitivity": 7
+          }
+        },
+        "helpTooltips": true,
+        "leadMs": 100,
+        "lightsOn": true,
+        "midiSource": null,
+        "phraseBars": 8,
+        "riserDb": 3.5,
+        "sensitivity": 3,
+        "showInDock": "editor"
+      }
+    }
+  ],
   "saveLibrary": [
     {
       "name": "new_set_and_palette_get_the_next_ids",
@@ -3721,249 +3946,6 @@
             }
           ]
         }
-      }
-    }
-  ],
-  "saveSettings": [
-    {
-      "name": "same_input_keeps_the_values",
-      "saved": {
-        "audioInput": "Mic",
-        "brightnessPct": 50,
-        "calmHighDb": 15.5,
-        "calmKickDb": 12.5,
-        "detectorByInput": {},
-        "helpTooltips": true,
-        "leadMs": 100,
-        "lightsOn": true,
-        "midiSource": null,
-        "phraseBars": 8,
-        "riserDb": 3.5,
-        "sensitivity": 9,
-        "showInDock": "editor"
-      },
-      "sent": {
-        "audioInput": "Mic",
-        "brightnessPct": 50,
-        "calmHighDb": 15.5,
-        "calmKickDb": 12.5,
-        "detectorByInput": {},
-        "helpTooltips": true,
-        "leadMs": 100,
-        "lightsOn": true,
-        "midiSource": null,
-        "phraseBars": 8,
-        "riserDb": 3.5,
-        "sensitivity": 9,
-        "showInDock": "editor"
-      },
-      "stored": {
-        "audioInput": "Mic",
-        "brightnessPct": 100,
-        "calmHighDb": 15.5,
-        "calmKickDb": 12.5,
-        "detectorByInput": {},
-        "helpTooltips": true,
-        "leadMs": 100,
-        "lightsOn": true,
-        "midiSource": null,
-        "phraseBars": 8,
-        "riserDb": 3.5,
-        "sensitivity": 3,
-        "showInDock": "editor"
-      }
-    },
-    {
-      "name": "a_new_input_gets_the_defaults_and_the_old_one_is_remembered",
-      "saved": {
-        "audioInput": "Mic",
-        "brightnessPct": 100,
-        "calmHighDb": 12.0,
-        "calmKickDb": 16.0,
-        "detectorByInput": {
-          "": {
-            "calmHighDb": 10.5,
-            "calmKickDb": 20.5,
-            "riserDb": 8.5,
-            "sensitivity": 7
-          }
-        },
-        "helpTooltips": true,
-        "leadMs": 100,
-        "lightsOn": true,
-        "midiSource": null,
-        "phraseBars": 8,
-        "riserDb": 5.0,
-        "sensitivity": 5,
-        "showInDock": "editor"
-      },
-      "sent": {
-        "audioInput": "Mic",
-        "brightnessPct": 100,
-        "calmHighDb": 10.5,
-        "calmKickDb": 20.5,
-        "detectorByInput": {},
-        "helpTooltips": true,
-        "leadMs": 100,
-        "lightsOn": true,
-        "midiSource": null,
-        "phraseBars": 8,
-        "riserDb": 8.5,
-        "sensitivity": 7,
-        "showInDock": "editor"
-      },
-      "stored": {
-        "audioInput": null,
-        "brightnessPct": 100,
-        "calmHighDb": 10.5,
-        "calmKickDb": 20.5,
-        "detectorByInput": {},
-        "helpTooltips": true,
-        "leadMs": 100,
-        "lightsOn": true,
-        "midiSource": null,
-        "phraseBars": 8,
-        "riserDb": 8.5,
-        "sensitivity": 7,
-        "showInDock": "editor"
-      }
-    },
-    {
-      "name": "going_back_restores_the_remembered_values",
-      "saved": {
-        "audioInput": null,
-        "brightnessPct": 100,
-        "calmHighDb": 10.5,
-        "calmKickDb": 20.5,
-        "detectorByInput": {
-          "Mic": {
-            "calmHighDb": 15.5,
-            "calmKickDb": 12.5,
-            "riserDb": 3.5,
-            "sensitivity": 3
-          }
-        },
-        "helpTooltips": true,
-        "leadMs": 100,
-        "lightsOn": true,
-        "midiSource": null,
-        "phraseBars": 8,
-        "riserDb": 8.5,
-        "sensitivity": 7,
-        "showInDock": "editor"
-      },
-      "sent": {
-        "audioInput": null,
-        "brightnessPct": 100,
-        "calmHighDb": 15.5,
-        "calmKickDb": 12.5,
-        "detectorByInput": {
-          "": {
-            "calmHighDb": 10.5,
-            "calmKickDb": 20.5,
-            "riserDb": 8.5,
-            "sensitivity": 7
-          }
-        },
-        "helpTooltips": true,
-        "leadMs": 100,
-        "lightsOn": true,
-        "midiSource": null,
-        "phraseBars": 8,
-        "riserDb": 3.5,
-        "sensitivity": 3,
-        "showInDock": "editor"
-      },
-      "stored": {
-        "audioInput": "Mic",
-        "brightnessPct": 100,
-        "calmHighDb": 15.5,
-        "calmKickDb": 12.5,
-        "detectorByInput": {
-          "": {
-            "calmHighDb": 10.5,
-            "calmKickDb": 20.5,
-            "riserDb": 8.5,
-            "sensitivity": 7
-          }
-        },
-        "helpTooltips": true,
-        "leadMs": 100,
-        "lightsOn": true,
-        "midiSource": null,
-        "phraseBars": 8,
-        "riserDb": 3.5,
-        "sensitivity": 3,
-        "showInDock": "editor"
-      }
-    },
-    {
-      "name": "the_uis_map_is_ignored",
-      "saved": {
-        "audioInput": "Mic",
-        "brightnessPct": 100,
-        "calmHighDb": 15.5,
-        "calmKickDb": 12.5,
-        "detectorByInput": {
-          "": {
-            "calmHighDb": 10.5,
-            "calmKickDb": 20.5,
-            "riserDb": 8.5,
-            "sensitivity": 7
-          }
-        },
-        "helpTooltips": true,
-        "leadMs": 100,
-        "lightsOn": true,
-        "midiSource": null,
-        "phraseBars": 8,
-        "riserDb": 3.5,
-        "sensitivity": 3,
-        "showInDock": "editor"
-      },
-      "sent": {
-        "audioInput": "Mic",
-        "brightnessPct": 100,
-        "calmHighDb": 15.5,
-        "calmKickDb": 12.5,
-        "detectorByInput": {
-          "Other": {
-            "calmHighDb": 15.5,
-            "calmKickDb": 12.5,
-            "riserDb": 3.5,
-            "sensitivity": 3
-          }
-        },
-        "helpTooltips": true,
-        "leadMs": 100,
-        "lightsOn": true,
-        "midiSource": null,
-        "phraseBars": 8,
-        "riserDb": 3.5,
-        "sensitivity": 3,
-        "showInDock": "editor"
-      },
-      "stored": {
-        "audioInput": "Mic",
-        "brightnessPct": 100,
-        "calmHighDb": 15.5,
-        "calmKickDb": 12.5,
-        "detectorByInput": {
-          "": {
-            "calmHighDb": 10.5,
-            "calmKickDb": 20.5,
-            "riserDb": 8.5,
-            "sensitivity": 7
-          }
-        },
-        "helpTooltips": true,
-        "leadMs": 100,
-        "lightsOn": true,
-        "midiSource": null,
-        "phraseBars": 8,
-        "riserDb": 3.5,
-        "sensitivity": 3,
-        "showInDock": "editor"
       }
     }
   ]

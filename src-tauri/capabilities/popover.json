@@ -7,7 +7,7 @@
     "allow-get-status",
     "allow-popover-visible",
     "allow-get-settings",
-    "allow-save-settings",
+    "allow-patch-settings",
     "allow-ui-command",
     "allow-quit",
     "allow-open-editor",

@@ -33,7 +33,7 @@ export interface Commands {
   select_palette: { args: { delta: -1 | 1 }; result: Selection };
   set_live_set: { args: { id: number }; result: Selection };
   pattern_sequence: { args: { pattern: PatternName }; result: Sequence };
-  save_settings: { args: { settings: Settings }; result: Settings };
+  patch_settings: { args: { patch: Partial<Settings> }; result: Settings };
   list_midi_sources: { args: NoArgs; result: string[] };
   list_audio_inputs: { args: NoArgs; result: string[] };
   ui_command: { args: { cmd: UiCommand }; result: Unit };

@@ -90,8 +90,8 @@ export const api = {
   setWiredSegments: (n: number): Promise<Library> => backend.invoke("set_wired_segments", { n }),
   getSettings: (): Promise<Settings> => backend.invoke("get_settings", {}),
   /** Applies at once (no undo); resolves to the stored settings. */
-  saveSettings: (settings: Settings): Promise<Settings> =>
-    backend.invoke("save_settings", { settings }),
+  patchSettings: (patch: Partial<Settings>): Promise<Settings> =>
+    backend.invoke("patch_settings", { patch }),
   listMidiSources: (): Promise<string[]> => backend.invoke("list_midi_sources", {}),
   listAudioInputs: (): Promise<string[]> => backend.invoke("list_audio_inputs", {}),
   /** The OS's MIDI sources changed (event `midi-sources`; no polling). */
