@@ -611,3 +611,98 @@ fn successful_run_ends_with_the_expire_post() {
     assert_eq!(last.method, Method::Post);
     assert!(last.url.ends_with("/v1.0/m/token/terminal/expire"));
 }
+
+#[test]
+fn a_device_whose_key_is_not_a_string_is_listed_without_a_key() {
+    let devs = list_with(&format!(
+        r#"[{{"id":"a","local_key":5}},{{"id":"b","local_key":["{GOOD_KEY}"]}},{{"id":"c","local_key":{{"k":"{GOOD_KEY}"}}}},{{"id":"d","local_key":true}}]"#
+    ));
+    assert_eq!(devs.len(), 4);
+    assert!(devs.iter().all(|d| d.local_key.is_none()));
+}
+
+#[test]
+fn a_key_of_the_wrong_length_is_dropped() {
+    let devs = list_with(&format!(
+        r#"[{{"id":"a","local_key":"{}"}}]"#,
+        &GOOD_KEY[1..]
+    ));
+    assert_eq!(devs.len(), 1);
+    assert!(devs[0].local_key.is_none());
+}
+
+#[test]
+fn a_device_without_an_id_is_skipped() {
+    let devs = list_with(&format!(
+        r#"[{{"name":"x","local_key":"{GOOD_KEY}"}},{{"id":"","name":"y"}}]"#
+    ));
+    assert!(devs.is_empty());
+}
+
+#[test]
+fn a_long_name_is_cut_to_max_field_chars() {
+    let devs = list_with(&format!(r#"[{{"id":"a","name":"{}"}}]"#, "n".repeat(500)));
+    assert_eq!(devs[0].name.chars().count(), 128);
+}
+
+#[test]
+fn debug_of_the_device_list_and_session_shows_no_secret() {
+    let devs = list_with(&format!(r#"[{{"id":"a","local_key":"{GOOD_KEY}"}}]"#));
+    let out = format!("{devs:?}{:?}", session());
+    for secret in [GOOD_KEY, ACCESS, REFRESH, "term1"] {
+        assert!(!out.contains(secret));
+    }
+}
+
+#[test]
+fn revoke_sends_the_access_token_and_terminal_id() {
+    let f = Fake::new(|r| Ok(reply(r, "true")));
+    revoke(&f, session()).unwrap();
+    let seen = f.seen.borrow();
+    let req = seen.last().unwrap();
+    let plain = crypto::decrypt_response(&raw_encdata(req), &secret_of(req)).unwrap();
+    assert_eq!(
+        plain.as_str(),
+        r#"{"accessToken":"at-SECRET","terminalId":"term1"}"#
+    );
+}
+
+#[test]
+fn a_token_reply_with_a_wrong_typed_or_empty_token_is_a_decode_error() {
+    for bad in ["5", r#""""#, "null"] {
+        let body = format!(
+            r#"{{"success":true,"result":{{"access_token":{bad},"refresh_token":"r","terminal_id":"t","endpoint":"https://apigw.tuyaeu.com"}}}}"#
+        );
+        let f = Fake::new(move |_| Ok(body.clone()));
+        assert_eq!(
+            poll_login(&f, &code(), &qr()).err(),
+            Some(CloudError::Decode),
+            "{bad}"
+        );
+    }
+    let f = Fake::new(|_| {
+        Ok(r#"{"success":true,"result":{"endpoint":"https://apigw.tuyaeu.com","access_token":"a","terminal_id":"t"}}"#.into())
+    });
+    assert_eq!(
+        poll_login(&f, &code(), &qr()).err(),
+        Some(CloudError::Decode)
+    );
+}
+
+#[test]
+fn an_empty_or_missing_or_odd_qr_token_is_a_decode_error() {
+    for body in [
+        r#"{"success":true,"result":{"qrcode":""}}"#,
+        r#"{"success":true,"result":{"qrcode":5}}"#,
+        r#"{"success":true,"result":{}}"#,
+        r#"{"success":true}"#,
+        r#"{"success":true,"result":{"qrcode":"a/b"}}"#,
+    ] {
+        let f = Fake::new(move |_| Ok(body.into()));
+        assert_eq!(
+            start_login(&f, &code()).err(),
+            Some(CloudError::Decode),
+            "{body}"
+        );
+    }
+}

@@ -1,13 +1,17 @@
 //! Smart Life QR "device sharing" login: scan, read the device list, revoke.
 //!
 //! No token refresh: a session lives for seconds here and is always revoked via [`run_and_revoke`].
-//! Decrypted plaintext is held in `Zeroizing` and the device list is parsed straight into
-//! `SecretString` fields, so no long-lived plain copy of a key is made.
+//! Device keys and login tokens are parsed straight into `SecretString` fields (hand-written
+//! visitors, no `serde_json::Value`, no `untagged`/`flatten`), so no JSON value of a secret exists.
+//! Not wiped: the transport's reply string and serde's own scratch while it reads a string.
 
 use crate::CloudError;
 use crate::crypto;
 use crate::transport::{HttpRequest, Method, Transport};
 use secrecy::{ExposeSecret, SecretString};
+use serde::Deserialize;
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 use zeroize::Zeroizing;
@@ -55,15 +59,12 @@ pub struct QrLogin {
 impl QrLogin {
     #[cfg(test)]
     pub(crate) fn for_token(token: &str) -> Self {
-        Self::new(token.to_owned())
+        Self::new(token.to_owned().into())
     }
 
-    fn new(token: String) -> Self {
-        let qr_payload = format!("tuyaSmart--qrLogin?token={token}").into();
-        Self {
-            token: token.into(),
-            qr_payload,
-        }
+    fn new(token: SecretString) -> Self {
+        let qr_payload = format!("tuyaSmart--qrLogin?token={}", token.expose_secret()).into();
+        Self { token, qr_payload }
     }
 }
 
@@ -123,23 +124,122 @@ fn text(v: &Value) -> String {
         .collect()
 }
 
-/// One entry of the cloud list; `None` when it has no id (nothing to show or select).
-fn parse_device(v: &Value) -> Option<CloudDevice> {
-    let id = text(&v["id"]);
+/// Reads a JSON string that passes `keep` straight into a `SecretString`; any other JSON is `None`.
+struct SecretVisitor(fn(&str) -> bool);
+
+/// Accepts every JSON type except a string/map/sequence by yielding `None`.
+macro_rules! none_for_scalars {
+    () => {
+        fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
+            while a.next_element::<IgnoredAny>()?.is_some() {}
+            Ok(None)
+        }
+    };
+}
+
+impl<'de> Visitor<'de> for SecretVisitor {
+    type Value = Option<SecretString>;
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("any JSON value")
+    }
+    fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+        Ok((self.0)(v).then(|| SecretString::from(v.to_owned())))
+    }
+    fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+        Ok((self.0)(&v).then(|| SecretString::from(v)))
+    }
+    fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+        d.deserialize_any(self)
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> Result<Self::Value, A::Error> {
+        while a.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+        Ok(None)
+    }
+    none_for_scalars!();
+}
+
+fn key_of_16<'de, D: Deserializer<'de>>(d: D) -> Result<Option<SecretString>, D::Error> {
+    d.deserialize_any(SecretVisitor(|k| k.len() == LOCAL_KEY_LEN))
+}
+
+fn non_empty<'de, D: Deserializer<'de>>(d: D) -> Result<Option<SecretString>, D::Error> {
+    d.deserialize_any(SecretVisitor(|k| !k.is_empty()))
+}
+
+/// The non-secret fields stay plain JSON values (read with the lenient `text`/`as_bool` rules).
+#[derive(Deserialize)]
+struct RawDevice {
+    #[serde(default)]
+    id: Value,
+    #[serde(default)]
+    name: Value,
+    #[serde(default)]
+    category: Value,
+    #[serde(default)]
+    product_name: Value,
+    #[serde(default)]
+    online: Value,
+    #[serde(default, deserialize_with = "key_of_16")]
+    local_key: Option<SecretString>,
+}
+
+/// One list entry: anything that is not an object (and so has nothing to show) is `None`.
+struct Entry(Option<RawDevice>);
+
+impl<'de> Deserialize<'de> for Entry {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Option<RawDevice>;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, a: A) -> Result<Self::Value, A::Error> {
+                RawDevice::deserialize(MapAccessDeserializer::new(a)).map(Some)
+            }
+            fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(None)
+            }
+            fn visit_some<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+                d.deserialize_any(self)
+            }
+            none_for_scalars!();
+        }
+        d.deserialize_any(V).map(Self)
+    }
+}
+
+/// `None` when the entry has no id (nothing to show or select).
+fn into_device(raw: RawDevice) -> Option<CloudDevice> {
+    let id = text(&raw.id);
     if id.is_empty() {
         return None;
     }
-    let local_key = v["local_key"]
-        .as_str()
-        .filter(|k| k.len() == LOCAL_KEY_LEN)
-        .map(|k| SecretString::from(k.to_owned()));
     Some(CloudDevice {
         id,
-        name: text(&v["name"]),
-        category: text(&v["category"]),
-        product_name: text(&v["product_name"]),
-        online: v["online"].as_bool().unwrap_or(false),
-        local_key,
+        name: text(&raw.name),
+        category: text(&raw.category),
+        product_name: text(&raw.product_name),
+        online: raw.online.as_bool().unwrap_or(false),
+        local_key: raw.local_key,
     })
 }
 
@@ -175,8 +275,8 @@ fn pct_encode(s: &str) -> String {
     out
 }
 
-fn api_code(v: &Value) -> String {
-    match &v["code"] {
+fn api_code(code: &Value) -> String {
+    match code {
         // Server text reaches the logs: cap it and drop control characters.
         Value::String(s) => s.chars().filter(|c| !c.is_control()).take(32).collect(),
         Value::Number(n) => n.to_string(),
@@ -188,11 +288,46 @@ fn parse_json(body: &str) -> Result<Value, CloudError> {
     serde_json::from_str(body).map_err(|_| CloudError::Decode)
 }
 
-fn str_field(v: &Value, key: &str) -> Result<String, CloudError> {
-    match &v[key] {
-        Value::String(s) if !s.is_empty() => Ok(s.clone()),
-        _ => Err(CloudError::Decode),
+/// The reply's non-secret envelope; the secret-bearing `result` is read apart by [`result_of`].
+#[derive(Deserialize)]
+struct Head {
+    #[serde(default)]
+    success: Value,
+    #[serde(default)]
+    code: Value,
+}
+
+fn head(body: &str) -> Result<Head, CloudError> {
+    serde_json::from_str(body).map_err(|_| CloudError::Decode)
+}
+
+/// Parses `result` straight into `T`; `None` when it is absent or null.
+fn result_of<T: serde::de::DeserializeOwned>(body: &str) -> Result<Option<T>, CloudError> {
+    #[derive(Deserialize)]
+    struct Body<T> {
+        result: Option<T>,
     }
+    serde_json::from_str::<Body<T>>(body)
+        .map(|b| b.result)
+        .map_err(|_| CloudError::Decode)
+}
+
+#[derive(Deserialize)]
+struct QrResult {
+    #[serde(default, deserialize_with = "non_empty")]
+    qrcode: Option<SecretString>,
+}
+
+#[derive(Deserialize)]
+struct TokenResult {
+    #[serde(default)]
+    endpoint: Value,
+    #[serde(default, deserialize_with = "non_empty")]
+    terminal_id: Option<SecretString>,
+    #[serde(default, deserialize_with = "non_empty")]
+    access_token: Option<SecretString>,
+    #[serde(default, deserialize_with = "non_empty")]
+    refresh_token: Option<SecretString>,
 }
 
 /// Starts a login; show `qr_payload` as a QR code for the user to scan in Smart Life.
@@ -204,18 +339,24 @@ pub fn start_login(t: &dyn Transport, code: &UserCode) -> Result<QrLogin, CloudE
         "https://{LOGIN_HOST}{TOKENS_PATH}?clientid={CLIENT_ID}&usercode={}&schema={SCHEMA}",
         code.0.expose_secret()
     );
-    let v = parse_json(&t.send(&HttpRequest {
+    let body = t.send(&HttpRequest {
         method: Method::Post,
         url,
         headers: vec![],
         body: None,
-    })?)?;
-    if v["success"] != true {
-        return Err(CloudError::Api { code: api_code(&v) });
+    })?;
+    let h = head(&body)?;
+    if h.success != true {
+        return Err(CloudError::Api {
+            code: api_code(&h.code),
+        });
     }
-    let token = str_field(&v["result"], "qrcode")?;
+    let token = result_of::<QrResult>(&body)?
+        .and_then(|r| r.qrcode)
+        .ok_or(CloudError::Decode)?;
     // The token goes into a URL path later: refuse anything that is not plain token characters.
     if !token
+        .expose_secret()
         .bytes()
         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
     {
@@ -238,22 +379,22 @@ pub fn poll_login(
         qr.token.expose_secret(),
         code.0.expose_secret()
     );
-    let v = parse_json(&t.send(&HttpRequest {
+    let body = t.send(&HttpRequest {
         method: Method::Get,
         url,
         headers: vec![],
         body: None,
-    })?)?;
-    if v["success"] != true {
+    })?;
+    if head(&body)?.success != true {
         return Ok(None);
     }
-    let r = &v["result"];
-    let endpoint = validate_endpoint(r["endpoint"].as_str().ok_or(CloudError::Decode)?)?;
+    let r = result_of::<TokenResult>(&body)?.ok_or(CloudError::Decode)?;
+    let endpoint = validate_endpoint(r.endpoint.as_str().ok_or(CloudError::Decode)?)?;
     Ok(Some(Session {
         endpoint,
-        terminal_id: str_field(r, "terminal_id")?.into(),
-        access_token: str_field(r, "access_token")?.into(),
-        refresh_token: str_field(r, "refresh_token")?.into(),
+        terminal_id: r.terminal_id.ok_or(CloudError::Decode)?,
+        access_token: r.access_token.ok_or(CloudError::Decode)?,
+        refresh_token: r.refresh_token.ok_or(CloudError::Decode)?,
     }))
 }
 
@@ -303,23 +444,19 @@ fn now_ms() -> Result<String, CloudError> {
     Ok(d.as_millis().to_string())
 }
 
-/// Encrypted, signed call. `payload` is the query params (GET) or body (POST) object.
+/// Encrypted, signed call. `payload` is the serialized JSON of the query params (GET) or body (POST).
 fn signed_call(
     t: &dyn Transport,
     s: &Session,
     method: Method,
     path: &str,
-    payload: Option<&Value>,
+    payload: Option<&str>,
 ) -> Result<Zeroizing<String>, CloudError> {
     let rid = uuid_v4()?;
     let hash_key = crypto::hash_key(&rid, s.refresh_token.expose_secret());
     let secret = crypto::secret(&rid, &hash_key);
     let enc = match payload {
-        Some(p) => crypto::encrypt_request(
-            &Zeroizing::new(p.to_string()),
-            &secret,
-            &crypto::random_nonce()?,
-        )?,
+        Some(p) => crypto::encrypt_request(p, &secret, &crypto::random_nonce()?)?,
         None => String::new(),
     };
     let (query_enc, body_enc) = match method {
@@ -369,7 +506,9 @@ fn signed_call(
         body,
     })?)?;
     if v["success"] != true {
-        return Err(CloudError::Api { code: api_code(&v) });
+        return Err(CloudError::Api {
+            code: api_code(&v["code"]),
+        });
     }
     match &v["result"] {
         Value::String(enc) => crypto::decrypt_response(enc, &secret),
@@ -401,15 +540,14 @@ pub fn list_devices(t: &dyn Transport, s: &Session) -> Result<Vec<CloudDevice>, 
             s,
             Method::Get,
             "/v1.0/m/life/ha/home/devices",
-            Some(&json!({ "homeId": home_id })),
+            Some(&json!({ "homeId": home_id }).to_string()),
         )?;
-        let devs = parse_json(&devs)?;
+        let devs: Vec<Entry> = serde_json::from_str(&devs).map_err(|_| CloudError::Decode)?;
         let room = MAX_DEVICES.saturating_sub(out.len());
         out.extend(
-            devs.as_array()
-                .ok_or(CloudError::Decode)?
-                .iter()
-                .filter_map(parse_device)
+            devs.into_iter()
+                .filter_map(|e| e.0)
+                .filter_map(into_device)
                 .take(room),
         );
     }
@@ -422,10 +560,19 @@ pub fn list_devices(t: &dyn Transport, s: &Session) -> Result<Vec<CloudDevice>, 
 /// Transport, `Api`, or `Crypto` errors; the caller should tell the user the session may still be live.
 #[allow(clippy::needless_pass_by_value)] // taking the session by value is the point: no reuse after revoke
 pub fn revoke(t: &dyn Transport, s: Session) -> Result<(), CloudError> {
-    let body = json!({
-        "accessToken": s.access_token.expose_secret(),
-        "terminalId": s.terminal_id.expose_secret(),
-    });
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Expire<'a> {
+        access_token: &'a str,
+        terminal_id: &'a str,
+    }
+    let body = Zeroizing::new(
+        serde_json::to_string(&Expire {
+            access_token: s.access_token.expose_secret(),
+            terminal_id: s.terminal_id.expose_secret(),
+        })
+        .map_err(|_| CloudError::Crypto)?,
+    );
     signed_call(
         t,
         &s,
