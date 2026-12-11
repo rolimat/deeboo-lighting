@@ -51,7 +51,7 @@ function Row(props: { label: string; children: ComponentChildren }) {
 const clampLead = (n: number) => Math.min(LEAD_MAX, Math.max(0, Math.round(n)));
 
 /** Connections and timing. Every change applies at once (no undo). */
-export function SetupTab() {
+export function SetupTab({ beforeQuit }: { beforeQuit: () => Promise<void> }) {
   const [s, setS] = useState<Settings | null>(null);
   const [st, setSt] = useState<Status | null>(null);
   const [midi, setMidi] = useState<string[]>([]);
@@ -329,7 +329,7 @@ export function SetupTab() {
           aria-label="Quit Deeboo Lighting"
           {...help(H.quit)}
           class={`${btn} text-red`}
-          onClick={() => void api.quit()}
+          onClick={() => void beforeQuit().finally(() => api.quit())}
         >
           Quit Deeboo Lighting
         </button>

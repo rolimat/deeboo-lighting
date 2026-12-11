@@ -216,7 +216,7 @@ mod tests {
             .flatten()
             .filter_map(|v| v.as_str())
             .collect();
-        // The editor reads the strip status and the library, edits the settings (Setup tab), drives the wizard and listens for events; no window or popover powers.
+        // The editor reads the strip status and the library, edits the settings (Setup tab), drives the wizard and listens for events, and may destroy its own window once a pending save is flushed (close button); no other window or popover powers.
         assert_eq!(
             perms,
             [
@@ -247,7 +247,8 @@ mod tests {
                 "allow-detection-watch",
                 "allow-set-detection-thresholds",
                 "core:event:allow-listen",
-                "core:event:allow-unlisten"
+                "core:event:allow-unlisten",
+                "core:window:allow-destroy"
             ]
         );
     }

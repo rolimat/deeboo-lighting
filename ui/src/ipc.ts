@@ -76,6 +76,8 @@ export interface Backend {
   ): Promise<Commands[K]["result"]>;
   listen<E extends keyof Events>(event: E, cb: (payload: Events[E]) => void): Promise<() => void>;
   resizeWindow(height: number): Promise<void>;
+  /** The window is asked to close; it closes once `cb` settles (a rejection does not keep it open). */
+  onCloseRequested(cb: () => Promise<void>): Promise<() => void>;
 }
 
 /** Mutable on purpose: the dev mocks and tests `Object.assign` a fake over it. Facades look it up per call. */
@@ -83,4 +85,9 @@ export const backend: Backend = {
   invoke: (cmd, args) => invoke(cmd, args),
   listen: (event, cb) => listen<Events[typeof event]>(event, (e) => cb(e.payload)),
   resizeWindow: (height) => getCurrentWindow().setSize(new LogicalSize(340, height)),
+  // Tauri destroys the window after this handler unless it calls preventDefault().
+  onCloseRequested: (cb) =>
+    getCurrentWindow().onCloseRequested(async () => {
+      await cb().catch(() => {});
+    }),
 };

@@ -159,3 +159,51 @@ it("pending_edit_is_saved_on_unmount", async () => {
   await act(async () => render(null, root));
   expect(api.saveLibrary).toHaveBeenCalledTimes(1);
 });
+
+it("closing_the_window_saves_the_pending_edit", async () => {
+  await act(async () => addPiece(1)());
+  expect(api.saveLibrary).not.toHaveBeenCalled();
+  await act(async () => void (await f.fake.requestClose()));
+  expect(f.fake.calls("save_library")).toHaveLength(1);
+  expect(f.fake.calls("save_library")[0]?.library.shape.pieces).toHaveLength(1);
+});
+
+it("losing_focus_saves_the_pending_edit", async () => {
+  await act(async () => addPiece(1)());
+  await act(async () => void window.dispatchEvent(new Event("blur")));
+  expect(api.saveLibrary).toHaveBeenCalledTimes(1);
+});
+
+it("blur_with_nothing_pending_or_after_the_save_sends_nothing", async () => {
+  await act(async () => void window.dispatchEvent(new Event("blur")));
+  await act(async () => addPiece(1)());
+  await tick(400);
+  expect(api.saveLibrary).toHaveBeenCalledTimes(1);
+  await act(async () => void window.dispatchEvent(new Event("blur")));
+  await act(async () => void (await f.fake.requestClose()));
+  expect(api.saveLibrary).toHaveBeenCalledTimes(1);
+});
+
+it("a_close_still_resolves_when_the_save_fails", async () => {
+  f.fake.on("save_library", () => Promise.reject("disk full"));
+  await act(async () => addPiece(1)());
+  await act(async () => void (await f.fake.requestClose()));
+  expect(h.save.state).toBe("error");
+});
+
+it("close_and_blur_listeners_are_removed_on_unmount", async () => {
+  await act(async () => roots.forEach((r) => render(null, r)));
+  await act(async () => void window.dispatchEvent(new Event("blur")));
+  await act(async () => void (await f.fake.requestClose()));
+  expect(api.saveLibrary).not.toHaveBeenCalled();
+});
+
+it("a_blur_while_a_save_is_in_flight_sends_no_second_save", async () => {
+  let release: () => void = () => {};
+  f.fake.on("save_library", ({ library }) => new Promise((r) => (release = () => r(library))));
+  await act(async () => addPiece(1)());
+  await act(async () => void window.dispatchEvent(new Event("blur")));
+  await act(async () => void window.dispatchEvent(new Event("blur")));
+  expect(api.saveLibrary).toHaveBeenCalledTimes(1);
+  await act(async () => release());
+});

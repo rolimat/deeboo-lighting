@@ -99,6 +99,8 @@ export const api = {
     backend.listen("midi-sources", cb),
   /** Latency calibration: the strip flashes white on every beat while the clock plays, until `false`. */
   calibrateLatency: (on: boolean): Promise<void> => backend.invoke("calibrate_latency", { on }),
+  /** The window's close button: `cb` runs first, then the window closes (even if `cb` rejects). */
+  onCloseRequested: (cb: () => Promise<void>): Promise<() => void> => backend.onCloseRequested(cb),
   quit: (): Promise<void> => backend.invoke("quit", {}),
   /** The live readout; the backend pushes it on every change (event `status`). */
   getFullStatus: (): Promise<Status> => backend.invoke("get_status", {}),

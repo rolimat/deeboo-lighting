@@ -21,10 +21,16 @@ export function useFake<A extends object>(
   beforeEach(() => {
     const fake = createFakeBackend(seed?.());
     current = fake;
-    real = { invoke: backend.invoke, listen: backend.listen, resizeWindow: backend.resizeWindow };
+    real = {
+      invoke: backend.invoke,
+      listen: backend.listen,
+      resizeWindow: backend.resizeWindow,
+      onCloseRequested: backend.onCloseRequested,
+    };
     backend.invoke = fake.invoke.bind(fake);
     backend.listen = fake.listen.bind(fake);
     backend.resizeWindow = fake.resizeWindow.bind(fake);
+    backend.onCloseRequested = fake.onCloseRequested.bind(fake);
     const loose = api as Record<string, unknown>;
     spies = [];
     // Pushed one by one: a spyOn that throws part-way leaves the earlier spies restorable.

@@ -46,6 +46,8 @@ export interface FakeBackend extends Backend {
   /** Replaces one handler for this fake only. */
   on<K extends keyof Commands>(cmd: K, handler: Handler<K>): void;
   emit<E extends keyof Events>(event: E, payload: Events[E]): void;
+  /** The user clicks the window's close button: resolves when the handler is done (the window would close). */
+  requestClose(): Promise<void>;
 }
 
 const none = () => undefined;
@@ -260,6 +262,7 @@ export function createFakeBackend(seed: Partial<FakeState> = {}): FakeBackend {
   const overrides: { [K in keyof Commands]?: Handler<K> } = {};
   const log = new Map<string, unknown[]>();
   const listeners = new Map<string, Set<(p: never) => void>>();
+  const closers = new Set<() => Promise<void>>();
 
   return {
     marker: FAKE_MARKER,
@@ -280,6 +283,13 @@ export function createFakeBackend(seed: Partial<FakeState> = {}): FakeBackend {
       return Promise.resolve(() => void set.delete(cb));
     },
     resizeWindow: () => Promise.resolve(),
+    onCloseRequested(cb) {
+      closers.add(cb);
+      return Promise.resolve(() => void closers.delete(cb));
+    },
+    async requestClose() {
+      for (const cb of [...closers]) await cb().catch(() => {});
+    },
     calls: (cmd) => (log.get(cmd) ?? []) as never,
     on(cmd, handler) {
       // The one cast: TS cannot correlate a generic K across the mapped type when writing.

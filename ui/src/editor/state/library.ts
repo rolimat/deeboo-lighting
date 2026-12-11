@@ -89,9 +89,19 @@ export function useLibrary() {
     // An edit still on the 400 ms timer is saved when the window or the component goes away.
     const onUnload = () => void flushNow();
     window.addEventListener("beforeunload", onUnload);
+    // Switching away (the popover, another app) saves too; a no-op when nothing is pending.
+    window.addEventListener("blur", onUnload);
+    // The red button: Tauri waits for this save, then destroys the window.
+    let offClose: (() => void) | undefined;
+    api.onCloseRequested(flushNow).then(
+      (u) => (alive ? (offClose = u) : u()),
+      () => {},
+    );
     return () => {
       alive = false;
       window.removeEventListener("beforeunload", onUnload);
+      window.removeEventListener("blur", onUnload);
+      offClose?.();
       void flushNow();
     };
   }, [flushNow]);
