@@ -85,7 +85,7 @@ impl Capture {
             Some(n) => host
                 .input_devices()
                 .map_err(|_| AudioError::NoDevice)?
-                .find(|d| d.name().ok().as_deref() == Some(n)),
+                .find(|d| d.description().is_ok_and(|x| x.name() == n)),
             None => host.default_input_device(),
         }
         .ok_or(AudioError::NoDevice)?;
@@ -95,7 +95,7 @@ impl Capture {
         if cfg.sample_format() != SampleFormat::F32 {
             return Err(AudioError::Unsupported);
         }
-        let rate = check_rate(cfg.sample_rate().0)?;
+        let rate = check_rate(cfg.sample_rate())?;
         let channels = usize::from(cfg.channels());
         let (mut prod, cons) = RingBuffer::<f32>::new((rate * RING_SECONDS) as usize);
         let overflow = Arc::new(AtomicU64::new(0));
@@ -115,7 +115,9 @@ impl Capture {
             )
             .map_err(|_| AudioError::Stream)?;
         stream.play().map_err(|_| AudioError::Denied)?;
-        let name = dev.name().unwrap_or_else(|_| "Audio input".into());
+        let name = dev
+            .description()
+            .map_or_else(|_| "Audio input".into(), |d| d.name().to_owned());
         Ok((
             Capture {
                 _stream: stream,
