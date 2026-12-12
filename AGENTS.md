@@ -14,7 +14,7 @@ just ship        # push and wait for the CI run of this exact commit
 - Every behaviour change starts with a failing test: write it, run it, see it fail (red),
   then write the minimum code to pass (green), then refactor.
 - No production code without a test that exercised it first. Bug fixes start with a test that reproduces the bug.
-- Where tests go and how (simulated time, fixed DP 61 payloads, mocked UI api): `writing-tests` skill.
+- Where tests go and how (simulated time, fixed DP 61 payloads, UI on the shared fake via `useFake`): `writing-tests` skill.
 
 # Architecture
 
@@ -48,7 +48,7 @@ just ship        # push and wait for the CI run of this exact commit
 ├── rust-engineer/          # Rust (original Jeffallan skill, unchanged; see SOURCE.md)
 ├── security/               # threat model + per-PR checklist (spec §12); read for any secret, network, IPC, CSP or dependency change
 ├── tuya-protocol/          # DP 61 format, fixtures, limits, Smart Life QR login (spec §5.2-5.5)
-├── writing-tests/          # TDD, simulated time, fixtures, Vitest with mocked api
+├── writing-tests/          # TDD, simulated time, fixtures, Vitest on the shared fake backend
 │   └── references/{rust-simulated-time.md, ui-vitest.md}
 ├── ui-code/                # anything in ui/: views, styles, copy
 │   └── references/styles-and-copy.md

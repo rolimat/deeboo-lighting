@@ -3,15 +3,8 @@ import { act } from "preact/test-utils";
 import { render } from "preact";
 import type { Library, Piece } from "../api";
 
-vi.mock("../api", () => ({
-  api: {
-    getLibrary: vi.fn(),
-    saveLibrary: vi.fn(),
-    identifySegment: vi.fn(),
-    setWiredSegments: vi.fn(),
-  },
-}));
 import { api } from "../api";
+import { settle as flush, useFake } from "../../fake/vitest";
 import { useLibrary } from "../state/library";
 import { StripTab } from "./StripTab";
 import { Guide } from "./Guide";
@@ -20,16 +13,17 @@ import { endpoints } from "./shape";
 
 const row = (n: number): Piece[] =>
   Array.from({ length: n }, (_, i) => ({ x: i, y: 0, angle: 0, len: 1 }));
-const lib = (pieces: Piece[]): Library =>
-  ({
-    schemaVersion: 3,
-    shape: { pieces },
-    palettes: [],
-    sequences: [],
-    sets: [],
-    activeSet: 1,
-    activePalette: null,
-  }) as Library;
+const lib = (pieces: Piece[]): Library => ({
+  schemaVersion: 3,
+  shape: { pieces },
+  palettes: [],
+  sequences: [],
+  sets: [],
+  activeSet: 1,
+  activePalette: null,
+});
+
+const h = useFake(api);
 
 let root: HTMLElement;
 let store: ReturnType<typeof useLibrary>;
@@ -49,11 +43,12 @@ function Harness({ wired = 8, reported = 10 }: { wired?: number; reported?: numb
   );
 }
 async function mount(n = 3, wired = n, reported = 10) {
-  vi.mocked(api.getLibrary).mockResolvedValue(lib(row(n)));
+  h.fake.state.library = lib(row(n));
   await act(async () => {
     render(<Harness wired={wired} reported={reported} />, root);
     await settle();
   });
+  await flush();
 }
 const pieces = () => store.lib?.shape.pieces ?? [];
 const q = <T extends Element>(sel: string): T => {
@@ -109,9 +104,6 @@ beforeEach(() => {
     y: 0,
     toJSON: () => ({}),
   });
-  vi.mocked(api.saveLibrary).mockImplementation(async (l) => l);
-  vi.mocked(api.identifySegment).mockResolvedValue(undefined);
-  vi.mocked(api.setWiredSegments).mockImplementation(async (n) => lib(row(n)));
 });
 afterEach(async () => {
   await act(async () => render(null, root));

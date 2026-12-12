@@ -142,6 +142,9 @@ El blanco es `S=0, V=1000` y se ve blanco.
   **estados intermedios y orden alterado**. Por tanto, hay que espaciar los mensajes.
 - Latencia: la tira acusa recibo en ~100 ms y devuelve el nuevo estado en ~400 ms. **No se ha medido** cuándo se ve el
   cambio.
+- Blanco y apagado alternos en toda la tira (medido el 2026-12-08): aplica los 12 cambios de 12 cada 240, 300, 400 y
+  500 ms, y devuelve cada estado 270–390 ms después del envío. Cada 125 y 180 ms informa de menos cambios (4 y 7 de 12),
+  aunque a la vista aplica más.
 - El ping ICMP tarda 1–2 s por el ahorro de energía del wifi, pero no afecta a la conexión TCP.
 
 ### 5.5 Obtención de la key: login con Smart Life por QR
@@ -322,7 +325,13 @@ manda sobre esta sección):
 4. **Sin retrasos acumulados:** si los mensajes de un paso no caben antes del siguiente, se descarta lo pendiente y se
    salta al estado del paso nuevo.
 5. **Compensación de latencia:** los envíos se adelantan respecto al beat, porque el clock permite saber cuándo cae el
-   siguiente. Ajuste avanzado en ms, con un valor inicial a calibrar en la prueba de aceptación.
+   siguiente. Ajuste avanzado en ms, con un valor inicial a calibrar en la prueba de aceptación. El adelanto real nunca
+   baja de un tick MIDI y cuarto al tempo actual (el cuarto absorbe el jitter del clock; 20 ms como mínimo): con 0 ms el envío coincidía con el
+   medio beat siguiente, que lo descartaba antes de salir, y la tira no cambiaba nunca. Además, cada tick envía antes
+   lo que ya vence, para que el replan del pulso no lo descarte. El primer mensaje de un paso se planifica con ese adelanto antes del paso (el adelanto
+   real puede ser mayor que el mínimo, que es solo un suelo); sale más tarde solo si el paso ya vence o queda a menos del adelanto (sale
+   ya) o si el espaciado desde el envío anterior lo empuja. Los mensajes siguientes del paso salen cada 125 ms, así que caen después del paso solo si el
+   adelanto es menor que el tiempo que necesitan (con 300 ms de adelanto y tres mensajes, los tres salen antes del paso).
 6. El editor **avisa** en las columnas de la rejilla cuyo paso necesita más de un mensaje ("se verá en dos tiempos").
 
 ### 6.6 Luces / Apagar y reposo
@@ -340,7 +349,7 @@ manda sobre esta sección):
 3. **Encontrarla en la wifi:** discovery UDP, emparejando por ID → IP y versión; luego se conecta con la key.
    - Si no aparece, se explica en inglés que puede estar conectada solo por Bluetooth o en otra red, y cómo volver a
      añadirla en Smart Life en una wifi de 2,4 GHz.
-   - El asistente sigue buscando y avanza solo cuando la encuentra.
+   - El asistente busca durante unos 90 s (tres ventanas de 30 s) y avanza solo cuando la encuentra; si no, falla en el paso de búsqueda, suelta la tira y ofrece reintentar sin repetir el login.
 4. **Detectar segmentos:** "Open Smart Life, go to the paint screen and tap any segment". La app escucha el DP 61:
    - comprueba que el formato es el de §5.3;
    - toma **N del byte de cabecera**.
@@ -426,6 +435,12 @@ Secciones *(mi decisión en la agrupación)*:
 - **Sets:** por momento, secuencias (incluida Generated), paletas, orden e intervalo.
 - **Detection:** medidores en vivo (bombo, bajo grave, agudos/densidad), el momento detectado y 2–3 umbrales ajustables,
   para afinar con pruebas reales *(mi decisión)*.
+
+El editor guarda solo lo que se edita (la biblioteca 400 ms después del último cambio). Cerrar la ventana del editor o
+salir de la app (botón Quit, Cmd+Q) **pide al editor que guarde lo que tenga pendiente y espera su respuesta, como mucho
+2 s**; pasado ese límite, o si no hay ventana de editor, la acción sigue sin más. Rust sostiene el cierre y la salida, no
+la webview. **Dock > Quit, cerrar sesión y apagar** no pueden esperar: macOS termina la app de inmediato (la capa de
+ventanas no permite retener `terminate:`), así que ahí solo se salva lo que ya se guardó al perder el foco.
 
 ### 7.4 Icono de la app
 
