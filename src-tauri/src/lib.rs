@@ -2,10 +2,13 @@
 
 use tauri::{Manager, RunEvent};
 
+#[cfg(target_os = "macos")]
+mod app_menu;
 mod audio;
 mod clock;
 mod commands;
 mod devices;
+mod editor_flush;
 mod editor_window;
 mod lan;
 mod library_store;
@@ -37,10 +40,11 @@ fn logger() -> env_logger::Builder {
 /// Returns the Tauri error if the runtime fails to start.
 pub fn run() -> tauri::Result<()> {
     logger().init();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_positioner::init())
         .plugin(editor_window::navigation_guard())
         .manage(commands::AppState::default())
+        .manage(editor_flush::Round::default())
         .invoke_handler(tauri::generate_handler![
             commands::get_status,
             commands::popover_visible,
@@ -56,6 +60,7 @@ pub fn run() -> tauri::Result<()> {
             commands::list_audio_inputs,
             commands::ui_command,
             commands::quit,
+            editor_flush::editor_flushed,
             editor_window::open_editor,
             commands::wizard_start,
             commands::wizard_choose,
@@ -76,7 +81,7 @@ pub fn run() -> tauri::Result<()> {
         ])
         .on_window_event(|window, event| {
             // Closing the editor mid-wizard must revoke the cloud session and drop the key.
-            if window.label() != "editor" {
+            if window.label() != editor_window::EDITOR {
                 return;
             }
             let app = window.app_handle();
@@ -91,9 +96,20 @@ pub fn run() -> tauri::Result<()> {
                     state.editor_closed(&commands::wizard_emit(app));
                     editor_window::apply_dock(app, false);
                 }
+                // Rust holds the close until the editor has saved what is pending.
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    editor_flush::request_app(app, editor_flush::After::CloseEditor);
+                }
                 _ => {}
             }
-        })
+        });
+    // macOS only: our own Quit item (Cmd+Q) so the editor can flush first; see `app_menu`.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(app_menu::build)
+        .on_menu_event(app_menu::on_event);
+    builder
         .setup(|app| {
             tray::setup(app)?;
             let dir = app.path().app_config_dir()?;

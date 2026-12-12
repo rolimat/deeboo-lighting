@@ -237,12 +237,25 @@ it("quit_saves_the_pending_edit_first", async () => {
   );
   await tab("Setup");
   await settle();
+  // The save is held open: Rust (the fake) must not exit until it lands.
+  let release: () => void = () => {};
+  h.fake.on("save_library", ({ library }) => new Promise((r) => (release = () => r(library))));
   expect(api.saveLibrary).not.toHaveBeenCalled();
   await click(root.querySelector("button[aria-label='Quit Deeboo Lighting']") ?? undefined);
   await settle();
   expect(api.saveLibrary).toHaveBeenCalledTimes(1);
   expect(api.quit).toHaveBeenCalledTimes(1);
-  expect(vi.mocked(api.saveLibrary).mock.invocationCallOrder[0]).toBeLessThan(
-    vi.mocked(api.quit).mock.invocationCallOrder[0] ?? 0,
-  );
+  expect(h.fake.performed).toEqual([]);
+  await act(async () => release());
+  await settle();
+  expect(h.fake.performed).toEqual(["exit"]);
+});
+
+it("closing_the_window_with_nothing_pending_still_answers", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  await mount(root);
+  await act(async () => void (await h.fake.requestClose()));
+  expect(h.fake.calls("editor_flushed")).toHaveLength(1);
+  expect(h.fake.performed).toEqual(["close"]);
 });

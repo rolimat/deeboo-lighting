@@ -3,6 +3,7 @@ import { act } from "preact/test-utils";
 import { render } from "preact";
 import { api, type Library } from "../api";
 import { useFake } from "../../fake/vitest";
+import { answerFlushRequests } from "./flush";
 import { useLibrary } from "./library";
 
 const lib0: Library = {
@@ -26,14 +27,17 @@ function Probe() {
 const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 
 let roots: HTMLElement[] = [];
+let stopAnswering: () => void;
 beforeEach(async () => {
   vi.useFakeTimers();
+  stopAnswering = answerFlushRequests();
   const root = document.createElement("div");
   roots.push(root);
   await act(async () => render(<Probe />, root));
   await tick(0);
 });
 afterEach(async () => {
+  stopAnswering();
   await act(async () => roots.forEach((r) => render(null, r)));
   roots = [];
   vi.useRealTimers();
@@ -166,6 +170,26 @@ it("closing_the_window_saves_the_pending_edit", async () => {
   await act(async () => void (await f.fake.requestClose()));
   expect(f.fake.calls("save_library")).toHaveLength(1);
   expect(f.fake.calls("save_library")[0]?.library.shape.pieces).toHaveLength(1);
+});
+
+it("a_quit_from_the_popover_saves_the_edit_pending_in_the_editor", async () => {
+  await act(async () => addPiece(1)());
+  expect(api.saveLibrary).not.toHaveBeenCalled();
+  await act(async () => void (await f.fake.invoke("quit", {})));
+  expect(f.fake.calls("save_library")).toHaveLength(1);
+  expect(f.fake.performed).toEqual(["exit"]);
+});
+
+it("the_quit_is_held_until_the_save_in_flight_lands", async () => {
+  let release: () => void = () => {};
+  f.fake.on("save_library", ({ library }) => new Promise((r) => (release = () => r(library))));
+  await act(async () => addPiece(1)());
+  void f.fake.invoke("quit", {});
+  await tick(0);
+  expect(f.fake.performed).toEqual([]);
+  await act(async () => release());
+  await tick(0);
+  expect(f.fake.performed).toEqual(["exit"]);
 });
 
 it("losing_focus_saves_the_pending_edit", async () => {

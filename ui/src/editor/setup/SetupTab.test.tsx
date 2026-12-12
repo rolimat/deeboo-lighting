@@ -28,7 +28,7 @@ const mount = async (st: Status = status(), s: Settings = settings()) => {
   h.fake.state.status = st;
   h.fake.state.settings = s;
   await act(async () => {
-    render(<SetupTab beforeQuit={() => Promise.resolve()} />, root);
+    render(<SetupTab />, root);
     await new Promise((r) => setTimeout(r));
   });
   await settle();

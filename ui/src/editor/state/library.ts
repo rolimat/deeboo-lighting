@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { api, type Library } from "../api";
 import { diffIds, isEmpty, remapLibrary, type IdMap } from "./ids";
+import { onFlush } from "./flush";
 import { createHistory, type History } from "./history";
 
 export type SaveState =
@@ -102,17 +103,13 @@ export function useLibrary() {
     window.addEventListener("beforeunload", onUnload);
     // Switching away (the popover, another app) saves too; a no-op when nothing is pending.
     window.addEventListener("blur", onUnload);
-    // The red button: Tauri waits for this save, then destroys the window.
-    let offClose: (() => void) | undefined;
-    api.onCloseRequested(flushNow).then(
-      (u) => (alive ? (offClose = u) : u()),
-      () => {},
-    );
+    // Close and quit: Rust waits for this save (at most 2 s) before it closes the window or exits.
+    const offFlush = onFlush(flushNow);
     return () => {
       alive = false;
       window.removeEventListener("beforeunload", onUnload);
       window.removeEventListener("blur", onUnload);
-      offClose?.();
+      offFlush();
       void flushNow();
     };
   }, [flushNow]);

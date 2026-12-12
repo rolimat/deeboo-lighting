@@ -8,6 +8,7 @@ import { api } from "../api";
 import { backend } from "../../ipc";
 import { defaultSettings, defaultStatus } from "../../fake/defaults";
 import { settle, useFake } from "../../fake/vitest";
+import { answerFlushRequests } from "../state/flush";
 import { DetectionTab } from "./DetectionTab";
 
 const settings = (over: Partial<Settings> = {}): Settings => ({
@@ -79,12 +80,15 @@ const line = (name: string) => {
 const mouse = (type: string, clientY: number) =>
   window.dispatchEvent(new MouseEvent(type, { clientY, bubbles: true }));
 
+let stopAnswering: () => void;
 beforeEach(() => {
   vi.useFakeTimers();
+  stopAnswering = answerFlushRequests();
   root = document.createElement("div");
   document.body.append(root);
 });
 afterEach(async () => {
+  stopAnswering();
   await act(async () => render(null, root));
   root.remove();
   vi.useRealTimers();
@@ -370,6 +374,37 @@ it("arrow_keys_move_a_threshold_by_one_db", async () => {
     calmHighDb: 10,
     riserDb: 7,
   });
+});
+
+it("a_threshold_changed_in_the_last_300ms_is_saved_on_close_and_quit", async () => {
+  await lane(1, climbing());
+  const nudge = () =>
+    act(async () => {
+      line("Highs climb").dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }),
+      );
+      await vi.advanceTimersByTimeAsync(100); // still inside the 300 ms delay
+    });
+  await nudge();
+  expect(api.setDetectionThresholds).not.toHaveBeenCalled();
+  await act(async () => void (await h.fake.requestClose()));
+  expect(h.fake.calls("set_detection_thresholds")).toEqual([
+    { thresholds: { calmKickDb: 14, calmHighDb: 10, riserDb: 7 } },
+  ]);
+  expect(h.fake.performed).toEqual(["close"]);
+  // Sent once: the timer that was still running does not send it again, and quit answers too.
+  await nudge();
+  await act(async () => void (await h.fake.invoke("quit", {})));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(400)));
+  expect(h.fake.calls("set_detection_thresholds")).toHaveLength(2);
+  expect(h.fake.performed).toEqual(["close", "exit"]);
+});
+
+it("close_with_no_pending_threshold_sends_none_and_still_answers", async () => {
+  await lane(1, climbing());
+  await act(async () => void (await h.fake.requestClose()));
+  expect(api.setDetectionThresholds).not.toHaveBeenCalled();
+  expect(h.fake.calls("editor_flushed")).toHaveLength(1);
 });
 
 it("shows_the_active_inputs_values", async () => {

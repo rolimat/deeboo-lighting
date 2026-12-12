@@ -672,11 +672,12 @@ pub fn popover_visible(visible: bool, state: tauri::State<'_, AppState>) {
     state.popover_reports_visible(visible);
 }
 
-/// The settings view's Quit button; `RunEvent::Exit` then stops the engine.
+/// The Quit buttons: the editor flushes a pending edit first (at most `FLUSH_LIMIT`), then the app
+/// exits and `RunEvent::Exit` stops the engine.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)] // tauri passes the handle by value
 pub fn quit(app: tauri::AppHandle) {
-    app.exit(0);
+    crate::editor_flush::request_app(&app, crate::editor_flush::After::Exit);
 }
 
 #[cfg(test)]
@@ -792,11 +793,16 @@ mod tests {
         granted.sort();
         granted.dedup();
         commands.sort();
-        assert_eq!(commands.len(), 31);
+        assert_eq!(commands.len(), 32);
         assert_eq!(granted, commands);
         // The popover calls none of these; only the editor may.
         let popover = include_str!("../capabilities/popover.json");
-        for unused in ["set-live-set", "list-midi-sources", "list-audio-inputs"] {
+        for unused in [
+            "set-live-set",
+            "list-midi-sources",
+            "list-audio-inputs",
+            "editor-flushed",
+        ] {
             assert!(!popover.contains(unused), "{unused}");
         }
     }

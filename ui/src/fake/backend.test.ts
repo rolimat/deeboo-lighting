@@ -164,6 +164,40 @@ describe("fake backend", () => {
     expect(library.shape.pieces).toHaveLength(8);
   });
 
+  it("quit_and_close_with_no_editor_listening_happen_at_once", async () => {
+    const f = createFakeBackend();
+    await f.invoke("quit", {});
+    await f.requestClose();
+    expect(f.performed).toEqual(["exit", "close"]);
+  });
+
+  it("quit_waits_for_the_editors_answer_like_the_rust_round_trip", async () => {
+    const f = createFakeBackend();
+    const asked: unknown[] = [];
+    await f.listen("editor-flush", (p) => asked.push(p));
+    let done = false;
+    const q = f.invoke("quit", {}).then(() => (done = true));
+    await Promise.resolve();
+    expect(asked).toEqual([null]);
+    expect(done).toBe(false);
+    expect(f.performed).toEqual([]);
+    await f.invoke("editor_flushed", {});
+    await q;
+    expect(f.performed).toEqual(["exit"]);
+  });
+
+  it("a_close_during_a_pending_round_trip_asks_the_editor_only_once", async () => {
+    const f = createFakeBackend();
+    const asked: unknown[] = [];
+    await f.listen("editor-flush", (p) => asked.push(p));
+    const both = Promise.all([f.requestClose(), f.invoke("quit", {})]);
+    await f.invoke("editor_flushed", {});
+    await both;
+    expect(asked).toHaveLength(1);
+    // Like Rust: the quit upgrades the held close, and one action runs.
+    expect(f.performed).toEqual(["exit"]);
+  });
+
   it("emit_delivers_a_copy_of_the_payload", async () => {
     const f = createFakeBackend();
     const got: string[][] = [];

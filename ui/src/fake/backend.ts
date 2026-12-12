@@ -46,8 +46,13 @@ export interface FakeBackend extends Backend {
   /** Replaces one handler for this fake only. */
   on<K extends keyof Commands>(cmd: K, handler: Handler<K>): void;
   emit<E extends keyof Events>(event: E, payload: Events[E]): void;
-  /** The user clicks the window's close button: resolves when the handler is done (the window would close). */
+  /**
+   * The user clicks the window's close button. Like Rust: when something listens for `editor-flush` the
+   * editor is asked to save and must answer `editor_flushed` (the fake has no 2 s limit); then the window closes.
+   */
   requestClose(): Promise<void>;
+  /** What Rust would have done, in order: `close` (editor destroyed) or `exit` (app exited). */
+  readonly performed: ("close" | "exit")[];
 }
 
 const none = () => undefined;
@@ -206,6 +211,7 @@ const table: { [K in keyof Commands]: Handler<K> } = {
     else s.status.auto = true;
   },
   quit: none,
+  editor_flushed: none,
   open_editor: none,
   wizard_start: none,
   wizard_choose: none,
@@ -262,7 +268,40 @@ export function createFakeBackend(seed: Partial<FakeState> = {}): FakeBackend {
   const overrides: { [K in keyof Commands]?: Handler<K> } = {};
   const log = new Map<string, unknown[]>();
   const listeners = new Map<string, Set<(p: never) => void>>();
-  const closers = new Set<() => Promise<void>>();
+  const performed: ("close" | "exit")[] = [];
+  // The flush round trip: Rust's `editor_flush.rs`. No listener = no editor window = the action is immediate.
+  let answer: (() => void) | null = null;
+  let round: Promise<void> | null = null;
+  // One held action, as in Rust: a quit upgrades a held close, and it is performed once.
+  let held: "close" | "exit" | null = null;
+  const flushRound = (after: "close" | "exit"): Promise<void> => {
+    if (round) {
+      if (after === "exit") held = "exit";
+      return round;
+    }
+    if (!listeners.get("editor-flush")?.size) {
+      performed.push(after);
+      return Promise.resolve();
+    }
+    held = after;
+    round = new Promise<void>((done) => {
+      answer = done;
+      emit("editor-flush", null);
+    }).then(() => {
+      if (held) performed.push(held);
+      round = null;
+      answer = null;
+      held = null;
+    });
+    return round;
+  };
+  const own: { [K in keyof Commands]?: Handler<K> } = {
+    quit: () => flushRound("exit"),
+    editor_flushed: () => answer?.(),
+  };
+  const emit: FakeBackend["emit"] = (event, payload) => {
+    for (const cb of [...(listeners.get(event) ?? [])]) cb(structuredClone(payload) as never);
+  };
 
   return {
     marker: FAKE_MARKER,
@@ -272,7 +311,7 @@ export function createFakeBackend(seed: Partial<FakeState> = {}): FakeBackend {
       // The User Code is a secret: it is never stored, so no test output or snapshot can show it.
       const kept = cmd === "wizard_start" ? { userCode: "" } : structuredClone(args);
       log.set(cmd, [...(log.get(cmd) ?? []), kept]);
-      const handler: Handler<typeof cmd> = overrides[cmd] ?? table[cmd];
+      const handler: Handler<typeof cmd> = overrides[cmd] ?? own[cmd] ?? table[cmd];
       // The handler gets its own copy: a caller mutating `args` later must not reach `state`.
       return structuredClone(await handler(structuredClone(args), state));
     },
@@ -283,20 +322,13 @@ export function createFakeBackend(seed: Partial<FakeState> = {}): FakeBackend {
       return Promise.resolve(() => void set.delete(cb));
     },
     resizeWindow: () => Promise.resolve(),
-    onCloseRequested(cb) {
-      closers.add(cb);
-      return Promise.resolve(() => void closers.delete(cb));
-    },
-    async requestClose() {
-      for (const cb of [...closers]) await cb().catch(() => {});
-    },
+    performed,
+    requestClose: () => flushRound("close"),
     calls: (cmd) => (log.get(cmd) ?? []) as never,
     on(cmd, handler) {
       // The one cast: TS cannot correlate a generic K across the mapped type when writing.
       (overrides as Record<string, unknown>)[cmd] = handler;
     },
-    emit(event, payload) {
-      for (const cb of [...(listeners.get(event) ?? [])]) cb(structuredClone(payload) as never);
-    },
+    emit,
   };
 }
