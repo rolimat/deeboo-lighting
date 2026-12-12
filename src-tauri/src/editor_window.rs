@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use tauri::Emitter;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
-const EDITOR: &str = "editor";
+pub(crate) const EDITOR: &str = "editor";
 
 /// Editor sections; anything else is rejected by serde.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -216,7 +216,7 @@ mod tests {
             .flatten()
             .filter_map(|v| v.as_str())
             .collect();
-        // The editor reads the strip status and the library, edits the settings (Setup tab), drives the wizard and listens for events, and may destroy a window once a pending save is flushed (close button); the permission takes a window label, so it also reaches the popover (UI only, no data or secret), which is accepted because the close handler needs it and the webview loads only bundled files under a strict CSP; no other window or popover powers.
+        // The editor reads the strip status and the library, edits the settings (Setup tab), drives the wizard and listens for events. It answers the flush round trip with `editor_flushed`; Rust closes the window itself, so there is no window permission.
         assert_eq!(
             perms,
             [
@@ -248,7 +248,7 @@ mod tests {
                 "allow-set-detection-thresholds",
                 "core:event:allow-listen",
                 "core:event:allow-unlisten",
-                "core:window:allow-destroy"
+                "allow-editor-flushed"
             ]
         );
     }

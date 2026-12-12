@@ -18,7 +18,7 @@ Bug fix: first a test that reproduces it.
 | Parsers (DP 61, MIDI, config, cloud responses) | same | `proptest`: never panic, round-trip |
 | Secret handling | the module owning the secret | Assert logs and `Debug` output contain no secret |
 | App glue (settings, DTO, credentials file) | unit tests in the module | pure helpers, temp dirs, check 0600 |
-| UI views | `ui/src/*.test.ts` | Vitest + jsdom, `useFake(api)` (shared fake backend); `ipc.test.ts` forbids `vi.mock` of an api module |
+| UI views | `ui/src/*.test.ts` | Vitest + jsdom, `useFake(api)` (shared fake backend; its `quit` and `requestClose()` run Rust's flush round trip, `fake.performed` lists `exit`/`close`); `ipc.test.ts` forbids `vi.mock` of an api module |
 | Saved data reaching the engine | inline tests in `src-tauri/src/state.rs` | `AppState::default()` with a `sync_channel` as the runtime (`full_queue()`); assert what the receiver gets, never call a `#[tauri::command]` |
 | Audio analysis | `crates/light-core` | Synthetic signals only |
 

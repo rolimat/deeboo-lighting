@@ -6,6 +6,7 @@ mod audio;
 mod clock;
 mod commands;
 mod devices;
+mod editor_flush;
 mod editor_window;
 mod lan;
 mod library_store;
@@ -41,6 +42,7 @@ pub fn run() -> tauri::Result<()> {
         .plugin(tauri_plugin_positioner::init())
         .plugin(editor_window::navigation_guard())
         .manage(commands::AppState::default())
+        .manage(editor_flush::Round::default())
         .invoke_handler(tauri::generate_handler![
             commands::get_status,
             commands::popover_visible,
@@ -56,6 +58,7 @@ pub fn run() -> tauri::Result<()> {
             commands::list_audio_inputs,
             commands::ui_command,
             commands::quit,
+            editor_flush::editor_flushed,
             editor_window::open_editor,
             commands::wizard_start,
             commands::wizard_choose,
@@ -76,7 +79,7 @@ pub fn run() -> tauri::Result<()> {
         ])
         .on_window_event(|window, event| {
             // Closing the editor mid-wizard must revoke the cloud session and drop the key.
-            if window.label() != "editor" {
+            if window.label() != editor_window::EDITOR {
                 return;
             }
             let app = window.app_handle();
@@ -90,6 +93,11 @@ pub fn run() -> tauri::Result<()> {
                     state.set_editor_visible(false);
                     state.editor_closed(&commands::wizard_emit(app));
                     editor_window::apply_dock(app, false);
+                }
+                // Rust holds the close until the editor has saved what is pending.
+                tauri::WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    editor_flush::request_app(app, editor_flush::After::CloseEditor);
                 }
                 _ => {}
             }

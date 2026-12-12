@@ -16,6 +16,7 @@ const COMMANDS: &[&str] = &[
     "list_audio_inputs",
     "ui_command",
     "quit",
+    "editor_flushed",
     "open_editor",
     "wizard_start",
     "wizard_choose",
