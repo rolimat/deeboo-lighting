@@ -2,6 +2,8 @@
 
 use tauri::{Manager, RunEvent};
 
+#[cfg(target_os = "macos")]
+mod app_menu;
 mod audio;
 mod clock;
 mod commands;
@@ -38,7 +40,7 @@ fn logger() -> env_logger::Builder {
 /// Returns the Tauri error if the runtime fails to start.
 pub fn run() -> tauri::Result<()> {
     logger().init();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_positioner::init())
         .plugin(editor_window::navigation_guard())
         .manage(commands::AppState::default())
@@ -101,7 +103,13 @@ pub fn run() -> tauri::Result<()> {
                 }
                 _ => {}
             }
-        })
+        });
+    // macOS only: our own Quit item (Cmd+Q) so the editor can flush first; see `app_menu`.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(app_menu::build)
+        .on_menu_event(app_menu::on_event);
+    builder
         .setup(|app| {
             tray::setup(app)?;
             let dir = app.path().app_config_dir()?;

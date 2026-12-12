@@ -437,7 +437,7 @@ Secciones *(mi decisión en la agrupación)*:
   para afinar con pruebas reales *(mi decisión)*.
 
 El editor guarda solo lo que se edita (la biblioteca 400 ms después del último cambio). Cerrar la ventana del editor o
-salir de la app (botón Quit) **pide al editor que guarde lo que tenga pendiente y espera su respuesta, como mucho
+salir de la app (botón Quit, Cmd+Q) **pide al editor que guarde lo que tenga pendiente y espera su respuesta, como mucho
 2 s**; pasado ese límite, o si no hay ventana de editor, la acción sigue sin más. Rust sostiene el cierre y la salida, no
 la webview. **Dock > Quit, cerrar sesión y apagar** no pueden esperar: macOS termina la app de inmediato (la capa de
 ventanas no permite retener `terminate:`), así que ahí solo se salva lo que ya se guardó al perder el foco.
