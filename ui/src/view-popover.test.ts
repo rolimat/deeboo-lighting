@@ -1,48 +1,15 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-vi.mock("./api", () => ({
-  api: {
-    uiCommand: vi.fn(),
-    getSettings: vi.fn(),
-    saveSettings: vi.fn(),
-    quit: vi.fn(),
-    openEditor: vi.fn(),
-    selectSet: vi.fn(),
-    selectPalette: vi.fn(),
-  },
-}));
 import { api, type Selection, type Settings, type Status } from "./api";
+import { defaultSettings, defaultStatus } from "./fake/defaults";
+import { useFake } from "./fake/vitest";
 import { mountPopover } from "./view-popover";
 
-const settings: Settings = {
-  midiSource: null,
-  audioInput: null,
-  phraseBars: 8,
-  sensitivity: 5,
-  brightnessPct: 80,
-  leadMs: 0,
-  lightsOn: true,
-  helpTooltips: true,
-  showInDock: "editor",
-  detectorByInput: {},
-  calmKickDb: 16,
-  calmHighDb: 12,
-  riserDb: 7,
-};
+const settings: Settings = { ...defaultSettings(), brightnessPct: 80, leadMs: 0, riserDb: 7 };
 const base: Status = {
-  strip: { kind: "notConfigured" },
-  bpm: null,
-  playing: false,
-  beatInBar: null,
-  barInPhrase: null,
-  phraseBars: 8,
+  ...defaultStatus(),
   moment: "rhythm",
-  auto: true,
-  predicted: false,
-  lightsOn: true,
-  midi: { source: null, ok: true },
   audio: { ok: false },
-  clip: null,
   selection: {
     set: "Default",
     setId: 1,
@@ -59,6 +26,8 @@ const base: Status = {
 };
 const st = (p: Partial<Status>): Status => ({ ...base, ...p });
 
+const h = useFake(api, () => ({ settings: { ...settings } }));
+
 let root: HTMLElement;
 let view: ReturnType<typeof mountPopover>;
 const q = (s: string) => root.querySelector(s);
@@ -68,13 +37,6 @@ const byLabel = (l: string) =>
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
-  vi.resetAllMocks();
-  let stored = { ...settings };
-  vi.mocked(api.getSettings).mockImplementation(() => Promise.resolve({ ...stored }));
-  vi.mocked(api.saveSettings).mockImplementation((s) => Promise.resolve((stored = s)));
-  vi.mocked(api.uiCommand).mockResolvedValue();
-  vi.mocked(api.openEditor).mockResolvedValue();
-  vi.mocked(api.quit).mockResolvedValue();
   document.body.innerHTML = '<div id="app"></div>';
   root = document.getElementById("app") as HTMLElement;
   view = mountPopover(root);
@@ -232,7 +194,18 @@ it("brightness_slider_saves", async () => {
   slider.value = "40";
   slider.dispatchEvent(new Event("change"));
   await flush();
-  expect(api.saveSettings).toHaveBeenCalledWith({ ...settings, brightnessPct: 40 });
+  expect(api.patchSettings).toHaveBeenCalledWith({ brightnessPct: 40 });
+});
+
+it("a_brightness_change_does_not_revert_a_midi_source_picked_meanwhile", async () => {
+  await flush();
+  h.fake.state.settings.midiSource = "IAC";
+  const slider = byLabel("Brightness") as HTMLInputElement;
+  slider.value = "40";
+  slider.dispatchEvent(new Event("change"));
+  await flush();
+  expect(h.fake.state.settings.midiSource).toBe("IAC");
+  expect(h.fake.state.settings.brightnessPct).toBe(40);
 });
 
 it("no_settings_view_no_changes_slider", () => {

@@ -28,6 +28,22 @@ fn messages_start_lead_before_the_step_and_are_spaced() {
 }
 
 #[test]
+fn the_lead_floor_holds_and_a_step_due_now_sends_now() {
+    let first_deadline = |now, step, lead| {
+        let mut s = Scheduler::new(3);
+        s.plan(now, step, lead, &three(10));
+        s.next_deadline_us()
+    };
+    assert_eq!(first_deadline(0, 1_000_000, 0), Some(980_000));
+    assert_eq!(first_deadline(0, 1_000_000, 10_000), Some(980_000));
+    assert_eq!(first_deadline(0, 1_000_000, 50_000), Some(950_000));
+    assert_eq!(first_deadline(500, 500, 0), Some(500));
+    let mut s = Scheduler::new(3);
+    s.plan(500, 500, 0, &three(10));
+    assert_eq!(s.due(500).len(), 1);
+}
+
+#[test]
 fn gap_holds_across_steps() {
     let mut s = Scheduler::new(3);
     s.plan(0, 0, 0, &[Some(c(1)); 3]);

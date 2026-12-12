@@ -25,10 +25,13 @@ pub const GRID: f32 = 64.0;
     feature = "serde",
     serde(rename_all = "camelCase", deny_unknown_fields)
 )]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Piece {
     pub x: f32,
     pub y: f32,
+    /// Degrees, a multiple of 15 below 360.
     pub angle: u16,
+    /// Length, 1 to 4.
     pub len: u8,
 }
 
@@ -38,6 +41,7 @@ pub struct Piece {
     feature = "serde",
     serde(rename_all = "camelCase", deny_unknown_fields)
 )]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Shape {
     pub pieces: Vec<Piece>,
 }
@@ -62,6 +66,7 @@ impl Shape {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Order {
     InOrder,
     Random,
@@ -71,6 +76,7 @@ pub enum Order {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Interval {
     Bars(u16),
     /// Calm only: advances once each time the moment is entered.
@@ -80,6 +86,7 @@ pub enum Interval {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum SeqRef {
     Id(u32),
     /// Any pattern of the moment, freshly generated.
@@ -116,6 +123,7 @@ impl<'de> serde::Deserialize<'de> for SeqRef {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum PaletteChange {
     AtDrop,
     Bars(u16),
@@ -127,6 +135,7 @@ pub enum PaletteChange {
     feature = "serde",
     serde(rename_all = "camelCase", deny_unknown_fields)
 )]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MomentSet {
     pub sequences: Vec<SeqRef>,
     pub order: Order,
@@ -139,6 +148,8 @@ pub struct MomentSet {
     feature = "serde",
     serde(rename_all = "camelCase", deny_unknown_fields)
 )]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "LibrarySet"))]
 pub struct Set {
     pub id: u32,
     pub name: String,
@@ -156,10 +167,13 @@ pub struct Set {
     feature = "serde",
     serde(rename_all = "camelCase", deny_unknown_fields)
 )]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Library {
     pub schema_version: u16,
     pub shape: Shape,
+    /// `(id, palette)`. An id the backend does not know is a client-side handle; Rust assigns the real id on save.
     pub palettes: Vec<(u32, Palette)>,
+    /// `(id, sequence)`. An id the backend does not know is a client-side handle; Rust assigns the real id on save.
     pub sequences: Vec<(u32, Sequence)>,
     pub sets: Vec<Set>,
     pub active_set: u32,
@@ -229,9 +243,8 @@ fn unique_ids<'a>(field: &str, ids: impl Iterator<Item = &'a u32>) -> Result<(),
 
 impl Library {
     /// Removes references to another moment's sequence (a track left empty falls back to
-    /// `Generated`): old files may hold them and `validate` rejects them. Also lists each
-    /// reference once per moment (aliases fold removed patterns into existing ones). Returns
-    /// whether anything changed.
+    /// `Generated`): old files may hold them and `validate` rejects them. Repeats of any
+    /// reference are kept. Returns whether anything changed.
     pub fn drop_foreign_refs(&mut self) -> bool {
         let mut changed = false;
         let seqs = &self.sequences;
@@ -242,12 +255,6 @@ impl Library {
                 (&mut set.buildup, Moment::BuildUp),
             ] {
                 let before = m.sequences.len();
-                let mut seen = Vec::new();
-                m.sequences.retain(|r| {
-                    let new = !seen.contains(r);
-                    seen.push(*r);
-                    new
-                });
                 m.sequences.retain(|r| match r {
                     SeqRef::Id(id) => !seqs.iter().any(|(s, q)| s == id && q.moment != moment),
                     _ => true,

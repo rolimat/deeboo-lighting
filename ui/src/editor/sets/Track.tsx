@@ -5,7 +5,7 @@ import { H } from "../help-texts";
 import type { IconName } from "../../icons";
 import type { MomentName } from "../../api";
 import type { MomentSet, Order, Palette, SeqRef, Sequence } from "../api";
-import { PATTERNS } from "../sequences/SequencesTab";
+import { PATTERNS } from "../../wire";
 import { toCells } from "../sequences/cells";
 import { roleColour } from "../sequences/RolePicker";
 import { canDrop, type DragItem } from "./dnd";

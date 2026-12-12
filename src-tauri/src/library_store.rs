@@ -1,13 +1,15 @@
 //! The user library (`library.json`): not secret, so normal permissions. Atomic writes with five
 //! rotated backups; an invalid, oversized or unreadable file is kept as `.bad` and the built-ins load.
 
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use std::collections::HashMap;
 
 use light_core::library::{Library, SeqRef};
 use light_core::migrate::{LibraryV1, LibraryV2, migrate_v1, migrate_v2};
+
+use crate::settings::{describe, read_capped};
 
 /// A hand-edited multi-GB file must not blow memory: larger files count as invalid.
 /// The largest library `validate` accepts is ~4.7 MB compact (128 steps).
@@ -20,19 +22,6 @@ fn sibling(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(suffix);
     path.with_file_name(name)
-}
-
-fn read_capped(path: &Path) -> io::Result<Option<String>> {
-    let mut text = String::new();
-    std::fs::File::open(path)?
-        .take(MAX_BYTES + 1)
-        .read_to_string(&mut text)?;
-    Ok((text.len() as u64 <= MAX_BYTES).then_some(text))
-}
-
-/// `serde_json`'s own message echoes the offending value; only its kind and position are safe to log.
-fn describe(e: &serde_json::Error) -> String {
-    format!("{:?} at {}:{}", e.classify(), e.line(), e.column())
 }
 
 /// The first free `<base>`, `<base>.1`, ...; when all are taken, the oldest one (it is overwritten).
@@ -84,7 +73,7 @@ fn parse(path: &Path, text: &str, phrase_bars: u8) -> Result<Library, String> {
         let backup = sibling(path, suffix);
         // `copy` keeps the file's own permissions, as for every other file of the store.
         let kept = backup.exists() || std::fs::copy(path, &backup).is_ok();
-        if !kept || save(path, &lib).is_err() {
+        if !kept || save(path, &lib, true).is_err() {
             log::warn!("library migrated in memory only: cannot back up or save it");
         }
         return Ok(lib);
@@ -93,14 +82,21 @@ fn parse(path: &Path, text: &str, phrase_bars: u8) -> Result<Library, String> {
         .map_err(|e| describe(&e))
         .and_then(|mut l| {
             // Older files may reference another moment's sequence: keep the original beside it.
-            if l.drop_foreign_refs() {
-                if std::fs::copy(path, slot(path, ".refs")).is_ok() {
-                    log::warn!("library had references to another moment's sequence: dropped");
+            let dropped = l.drop_foreign_refs();
+            l.validate().map_err(|e| e.to_string())?;
+            if dropped {
+                if std::fs::copy(path, slot(path, ".refs")).is_err() {
+                    // The file stays as it is, so the next load retries the copy.
+                    log::warn!(
+                        "library references dropped in memory only: the original could not be copied"
+                    );
+                } else if let Err(e) = save(path, &l, false) {
+                    log::warn!("library had references to another moment's sequence: dropped, but not saved: {e}");
                 } else {
-                    log::warn!("library references dropped, but the original could not be copied");
+                    log::warn!("library had references to another moment's sequence: dropped");
                 }
             }
-            l.validate().map(|()| l).map_err(|e| e.to_string())
+            Ok(l)
         })
 }
 
@@ -108,7 +104,7 @@ fn parse(path: &Path, text: &str, phrase_bars: u8) -> Result<Library, String> {
 /// different segment count is kept as is (the engine falls back, see plan 5).
 #[must_use]
 pub fn load(path: &Path, segments: u8, phrase_bars: u8) -> Library {
-    let parsed = match read_capped(path) {
+    let parsed = match read_capped(path, MAX_BYTES) {
         Ok(Some(t)) => parse(path, &t, phrase_bars),
         Ok(None) => Err("file too large".to_string()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Library::builtin(segments),
@@ -124,11 +120,11 @@ pub fn load(path: &Path, segments: u8, phrase_bars: u8) -> Library {
     })
 }
 
-/// Rotates `.1`..`.5` (the oldest is dropped), then writes tmp + fsync + rename.
+/// Rotates `.1`..`.5` when `rotate` (the oldest is dropped), then writes tmp + fsync + rename.
 ///
 /// # Errors
 /// Returns the I/O (or serialisation) error; the previous file stays in place.
-pub fn save(path: &Path, lib: &Library) -> io::Result<()> {
+pub fn save(path: &Path, lib: &Library, rotate: bool) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -137,7 +133,7 @@ pub fn save(path: &Path, lib: &Library) -> io::Result<()> {
     f.write_all(&serde_json::to_vec(lib)?)?;
     f.sync_all()?;
     drop(f);
-    if path.exists() {
+    if rotate && path.exists() {
         for i in (1..BACKUPS).rev() {
             let from = sibling(path, &format!(".{i}"));
             if from.exists() {
@@ -395,7 +391,7 @@ mod tests {
     }
 
     #[test]
-    fn patterns_folded_together_by_aliases_are_listed_once_on_load() {
+    fn patterns_folded_together_by_aliases_are_kept_on_load() {
         use light_core::patterns::Pattern;
         let (_dir, p) = tmp();
         let mut v = serde_json::to_value(seeded_builtin(10)).unwrap();
@@ -410,8 +406,73 @@ mod tests {
             lib.sets[0].buildup.sequences,
             [
                 SeqRef::Pattern(Pattern::Strobe),
+                SeqRef::Pattern(Pattern::Strobe),
                 SeqRef::Pattern(Pattern::Converge)
             ]
+        );
+    }
+
+    #[test]
+    fn a_cleaned_library_is_saved_once() {
+        let (dir, p) = tmp();
+        let text = with(|v| {
+            let calm = v["sequences"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s[1]["moment"] == "calm")
+                .unwrap()[0]
+                .clone();
+            v["sets"][0]["rhythm"]["sequences"] = json!([{ "id": calm }]);
+        });
+        std::fs::write(&p, &text).unwrap();
+        let lib = load(&p, 10, 8);
+        let on_disk: Library = serde_json::from_str(&std::fs::read_to_string(&p).unwrap()).unwrap();
+        assert_eq!(on_disk, lib, "the cleaned library is on disk");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("library.json.refs")).unwrap(),
+            text
+        );
+        assert_eq!(load(&p, 10, 8), lib);
+        assert!(
+            !dir.path().join("library.json.refs.1").exists(),
+            "no second copy"
+        );
+        assert!(!dir.path().join("library.json.1").exists(), "no rotation");
+    }
+
+    #[test]
+    fn a_failed_refs_copy_leaves_the_file_untouched() {
+        let (dir, p) = tmp();
+        let text = with(|v| {
+            let calm = v["sequences"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s[1]["moment"] == "calm")
+                .unwrap()[0]
+                .clone();
+            v["sets"][0]["rhythm"]["sequences"] = json!([{ "id": calm }]);
+        });
+        std::fs::write(&p, &text).unwrap();
+        // Directories in every slot: the copy fails even as root.
+        for i in 0..5 {
+            let n = if i == 0 {
+                "library.json.refs".to_string()
+            } else {
+                format!("library.json.refs.{i}")
+            };
+            std::fs::create_dir(dir.path().join(n)).unwrap();
+        }
+        let lib = load(&p, 10, 8);
+        assert_eq!(
+            lib.sets[0].rhythm.sequences,
+            [light_core::library::SeqRef::Generated]
+        );
+        assert_eq!(
+            std::fs::read_to_string(&p).unwrap(),
+            text,
+            "the original stays"
         );
     }
 
@@ -473,6 +534,32 @@ mod tests {
     }
 
     #[test]
+    fn an_invalid_library_with_foreign_refs_writes_no_refs_copy() {
+        let (dir, p) = tmp();
+        let text = with(|v| {
+            let calm = v["sequences"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s[1]["moment"] == "calm")
+                .unwrap()[0]
+                .clone();
+            v["sets"][0]["rhythm"]["sequences"] = json!([{ "id": calm }]);
+            v["shape"]["pieces"][0]["x"] = json!(1e30);
+        });
+        std::fs::write(&p, &text).unwrap();
+        assert_eq!(load(&p, 10, 8), Library::builtin(10));
+        // Like any invalid file: kept aside byte for byte, nothing else written.
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("library.json.bad")).unwrap(),
+            text
+        );
+        assert!(!p.exists());
+        assert!(!dir.path().join("library.json.refs").exists());
+        assert!(!dir.path().join("library.json.1").exists());
+    }
+
+    #[test]
     fn largest_valid_library_survives_a_save_and_reload() {
         let mut lib = seeded_builtin(60);
         let seq = lib.sequences[0].1.clone();
@@ -484,7 +571,7 @@ mod tests {
         lib.sets[0].rhythm.sequences = vec![SeqRef::Id(1)];
         assert_eq!(lib.validate(), Ok(()));
         let (_d, p) = tmp();
-        save(&p, &lib).unwrap();
+        save(&p, &lib, true).unwrap();
         assert!(
             std::fs::metadata(&p).unwrap().len() > 1 << 20,
             "past the old cap"
@@ -533,7 +620,7 @@ mod tests {
     fn missing_loads_builtin_and_valid_other_size_is_kept() {
         let (_d, p) = tmp();
         assert_eq!(load(&p, 4, 8), Library::builtin(4));
-        save(&p, &Library::builtin(6)).unwrap();
+        save(&p, &Library::builtin(6), true).unwrap();
         assert_eq!(load(&p, 10, 8), Library::builtin(6));
     }
 
@@ -547,7 +634,7 @@ mod tests {
             s.palettes = vec![lib.palettes[0].0];
         }
         lib.sets[0].name = "Mine".into();
-        save(&p, &lib).unwrap();
+        save(&p, &lib, true).unwrap();
         assert_eq!(load(&p, 6, 8), lib);
     }
 
@@ -555,7 +642,7 @@ mod tests {
     fn save_rotates_five_backups() {
         let (dir, p) = tmp();
         for n in 1..=8u8 {
-            save(&p, &Library::builtin(n)).unwrap();
+            save(&p, &Library::builtin(n), true).unwrap();
         }
         assert_eq!(load(&p, 1, 8), Library::builtin(8));
         for i in 1..=5u8 {
@@ -571,7 +658,7 @@ mod tests {
     fn save_creates_missing_dir() {
         let (dir, _) = tmp();
         let p = dir.path().join("a/b/library.json");
-        save(&p, &Library::builtin(3)).unwrap();
+        save(&p, &Library::builtin(3), true).unwrap();
         assert_eq!(load(&p, 3, 8), Library::builtin(3));
     }
 
@@ -605,9 +692,29 @@ mod tests {
                 let d = tempfile::tempdir().unwrap();
                 let p = d.path().join("library.json");
                 let lib = Library::builtin(segments);
-                save(&p, &lib).unwrap();
+                save(&p, &lib, true).unwrap();
                 prop_assert_eq!(load(&p, segments, 8), lib);
             }
         }
+    }
+
+    #[test]
+    fn a_save_without_rotation_leaves_the_backups_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.json");
+        let mut lib = seeded_builtin(10);
+        save(&path, &lib, true).unwrap();
+        save(&path, &lib, true).unwrap(); // makes `.1`
+        let backup = std::fs::read(sibling(&path, ".1")).unwrap();
+        lib.active_palette = None;
+        lib.active_set = lib.sets.last().unwrap().id;
+        save(&path, &lib, false).unwrap();
+        assert_eq!(std::fs::read(sibling(&path, ".1")).unwrap(), backup);
+        assert!(!sibling(&path, ".2").exists());
+        assert_eq!(
+            load(&path, 10, 8).active_set,
+            lib.active_set,
+            "still written"
+        );
     }
 }

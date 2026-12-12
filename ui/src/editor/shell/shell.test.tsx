@@ -1,38 +1,33 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
 import { render } from "preact";
-import type { Settings, Status } from "../../api";
 
-vi.mock("../api", () => ({
-  api: {
-    getSettings: vi.fn(),
-    saveSettings: vi.fn(),
-    getFullStatus: vi.fn(),
-    onStatus: vi.fn(async () => () => {}),
-  },
-}));
-import { api } from "../api";
+import { api, type Status } from "../api";
+import { defaultStatus } from "../../fake/defaults";
+import { settle, useFake } from "../../fake/vitest";
 import { TopBar } from "./TopBar";
 import { HelpProvider } from "./Help";
 
-const settings = { helpTooltips: true } as Settings;
+const h = useFake(api);
 const save = { state: "saved" as const };
 
+let roots: HTMLElement[] = [];
 async function mount(ui: preact.ComponentChild) {
-  vi.mocked(api.getSettings).mockResolvedValue(settings);
-  vi.mocked(api.saveSettings).mockImplementation(async (s) => s);
-  vi.mocked(api.getFullStatus).mockResolvedValue({ bpm: null } as unknown as Status);
   const root = document.createElement("div");
+  roots.push(root);
   document.body.append(root);
   await act(async () => {
     render(<HelpProvider>{ui}</HelpProvider>, root);
     await new Promise((r) => setTimeout(r));
   });
+  await settle();
   return root;
 }
-afterEach(() => {
+// Registered after useFake's, so it runs first: no late call from a leftover component reaches the next fake.
+afterEach(async () => {
+  await act(async () => roots.forEach((r) => render(null, r)));
+  roots = [];
   document.body.innerHTML = "";
-  vi.resetAllMocks();
 });
 
 const bar = (extra: Partial<Parameters<typeof TopBar>[0]> = {}) => (
@@ -68,8 +63,17 @@ it("help_toggle_persists", async () => {
   const help = root.querySelector<HTMLElement>("[aria-label='Help']");
   expect(help?.getAttribute("aria-pressed")).toBe("true");
   await act(async () => help?.click());
-  expect(api.saveSettings).toHaveBeenCalledWith({ ...settings, helpTooltips: false });
+  expect(api.patchSettings).toHaveBeenCalledWith({ helpTooltips: false });
   expect(help?.getAttribute("aria-pressed")).toBe("false");
+});
+
+it("help_toggle_does_not_revert_a_midi_source_picked_meanwhile", async () => {
+  const root = await mount(bar());
+  h.fake.state.settings.midiSource = "IAC";
+  await act(async () => root.querySelector<HTMLElement>("[aria-label='Help']")?.click());
+  await settle();
+  expect(h.fake.state.settings.midiSource).toBe("IAC");
+  expect(h.fake.state.settings.helpTooltips).toBe(false);
 });
 
 it("delete_asks_for_confirmation", async () => {
@@ -105,37 +109,53 @@ it("save_error_is_shown_in_red", async () => {
   expect(el?.className).toContain("text-red");
 });
 
-it("live_readout_formats_status", async () => {
-  vi.mocked(api.onStatus).mockImplementation(async (cb) => {
-    cb({
-      bpm: 122,
-      playing: true,
-      beatInBar: 2,
-      barInPhrase: 3,
-      phraseBars: 8,
-      moment: "rhythm",
-    } as unknown as Status);
-    return () => {};
-  });
+/** Delivers a status the way Rust does: pushed over the `status` event, after the mount's own read. */
+const push = (s: Status) => act(async () => h.fake.emit("status", s));
+
+it("a_pushed_status_beats_a_late_first_read", async () => {
+  let resolveRead: (s: Status) => void = () => {};
+  h.fake.on("get_status", () => new Promise<Status>((r) => (resolveRead = r)));
   const root = await mount(bar());
+  await push({
+    ...defaultStatus(),
+    bpm: 122,
+    playing: true,
+    beatInBar: 2,
+    barInPhrase: 3,
+    moment: "rhythm",
+  });
+  await act(async () => resolveRead(defaultStatus())); // the stale read: no clock
+  await settle(); // let it travel back through the fake
+  expect(root.querySelector("[aria-label='Live']")?.textContent).toBe(
+    "● 122.0 BPM · beat 2 · phrase: bar 3 of 8 · Rhythm",
+  );
+});
+
+it("live_readout_formats_status", async () => {
+  const root = await mount(bar());
+  await push({
+    ...defaultStatus(),
+    bpm: 122,
+    playing: true,
+    beatInBar: 2,
+    barInPhrase: 3,
+    moment: "rhythm",
+  });
   expect(root.querySelector("[aria-label='Live']")?.textContent).toBe(
     "● 122.0 BPM · beat 2 · phrase: bar 3 of 8 · Rhythm",
   );
 });
 
 it("live_readout_never_truncates_the_moment", async () => {
-  vi.mocked(api.onStatus).mockImplementation(async (cb) => {
-    cb({
-      bpm: 122,
-      playing: true,
-      beatInBar: 2,
-      barInPhrase: 3,
-      phraseBars: 8,
-      moment: "calm",
-    } as unknown as Status);
-    return () => {};
-  });
   const root = await mount(bar());
+  await push({
+    ...defaultStatus(),
+    bpm: 122,
+    playing: true,
+    beatInBar: 2,
+    barInPhrase: 3,
+    moment: "calm",
+  });
   const live = root.querySelector("[aria-label='Live']");
   const moment = live?.querySelector("[data-moment]");
   expect(moment?.textContent).toBe("Calm");
@@ -165,18 +185,16 @@ it("top_bar_is_a_single_row_of_bordered_icon_buttons", async () => {
 });
 
 it("live_readout_has_a_teal_dot_and_a_bold_moment", async () => {
-  vi.mocked(api.onStatus).mockImplementation(async (cb) => {
-    cb({
-      bpm: 90,
-      playing: true,
-      beatInBar: 1,
-      barInPhrase: 1,
-      phraseBars: 4,
-      moment: "calm",
-    } as unknown as Status);
-    return () => {};
-  });
   const root = await mount(bar());
+  await push({
+    ...defaultStatus(),
+    bpm: 90,
+    playing: true,
+    beatInBar: 1,
+    barInPhrase: 1,
+    phraseBars: 4,
+    moment: "calm",
+  });
   const live = root.querySelector("[aria-label='Live']");
   expect(live?.classList.contains("text-accent")).toBe(false);
   expect(live?.querySelector(".text-accent")?.textContent).toBe("●");

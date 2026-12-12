@@ -287,12 +287,28 @@ impl Engine {
         status: u8,
         detect: impl FnOnce(Option<Position>) -> Option<Moment>,
     ) -> Vec<PaintCommand> {
+        // A tick's pulse replans, so what is already due must go out first; Stop drops it, and so
+        // does the tick that starts the show (its pulse replans the new show from scratch).
+        let mut out = if status == 0xF8 && !self.clock.starts_on_next_tick() {
+            self.sched.due(now_us)
+        } else {
+            vec![]
+        };
         match self.clock.on_midi(now_us, status) {
             Some(ClockEvent::Pulse { at_us, pos }) => self.pulse(at_us, pos, detect),
             Some(ClockEvent::Stopped { .. }) => self.stopped(now_us),
             None => {}
         }
-        self.sched.due(now_us)
+        out.extend(self.sched.due(now_us));
+        out
+    }
+
+    /// The configured lead, raised to one MIDI tick and a quarter at the current tempo (12 ticks per
+    /// half beat); the quarter keeps the tick before the pulse from arriving before the send is due.
+    fn lead_us(&self) -> u64 {
+        self.cfg
+            .lead_us
+            .max(self.clock.half_period_us().map_or(0, |h| h / 12 + h / 48))
     }
 
     pub fn on_deadline(&mut self, now_us: u64) -> Vec<PaintCommand> {
@@ -580,7 +596,7 @@ impl Engine {
             };
             let desired = self.scene(std::iter::repeat_n(role, usize::from(self.cfg.segments)));
             if self.cfg.lights_on {
-                self.sched.plan(at, show_at, self.cfg.lead_us, &desired);
+                self.sched.plan(at, show_at, self.lead_us(), &desired);
             }
             return;
         }
@@ -651,7 +667,7 @@ impl Engine {
         }
         let resend = std::mem::take(&mut self.resend);
         if let Some(desired) = desired.filter(|_| changed || resend) {
-            self.sched.plan(at, show_at, self.cfg.lead_us, &desired);
+            self.sched.plan(at, show_at, self.lead_us(), &desired);
             self.last_planned = Some(desired);
         }
     }

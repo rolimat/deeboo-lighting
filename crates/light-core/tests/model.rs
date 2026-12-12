@@ -64,6 +64,7 @@ fn rhythm_halves_matches_the_example() {
     assert_eq!(&s.steps[1].roles[5..], &[Role::White; 5]);
 }
 
+#[cfg(feature = "serde")]
 #[test]
 fn missing_fade_reads_as_on() {
     use light_core::model::Sequence;

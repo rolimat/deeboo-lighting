@@ -11,7 +11,8 @@ import {
   type Order,
   type SeqRef,
 } from "../api";
-import { PATTERNS, type BarActions, type Sel } from "../sequences/SequencesTab";
+import { type BarActions, type Sel } from "../sequences/SequencesTab";
+import { PATTERNS } from "../../wire";
 import type { useLibrary } from "../state/library";
 import { help } from "../shell/Help";
 import { H } from "../help-texts";
