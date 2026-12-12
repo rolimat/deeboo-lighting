@@ -90,6 +90,13 @@ it("audio_level_and_permission_status", async () => {
   expect(root.querySelector("a, [aria-label='Open System Settings']")).toBeNull();
 });
 
+it("lead_input_carries_its_help_text", async () => {
+  await mount();
+  expect(q("input[aria-label='Send early by (ms)']").getAttribute("data-help")).toBe(
+    "How much earlier the app sends light, in milliseconds; values below about one MIDI clock tick (20 ms at fast tempos, 50 ms or more at slow ones) all behave the same.",
+  );
+});
+
 it("latency_stepper_10ms_within_range", async () => {
   await mount();
   await click(q("button[aria-label='Send earlier by 10 ms more']"));
