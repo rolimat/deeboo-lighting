@@ -41,6 +41,13 @@ impl Flush {
         Some(self.generation)
     }
 
+    /// The editor was opened again while its close was held: the window stays. A held exit is kept.
+    pub fn keep_open(&mut self) {
+        if matches!(self.pending, Some((_, After::CloseEditor))) {
+            self.pending = None;
+        }
+    }
+
     /// Takes the held action, at most once: `None` is the editor's answer (takes whatever is pending),
     /// `Some(generation)` is the timer (takes it only if that round trip is still the pending one).
     pub fn finish(&mut self, by: Option<u64>) -> Option<After> {
@@ -72,12 +79,21 @@ impl Round {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .finish(by)
     }
+
+    /// See [`Flush::keep_open`].
+    pub fn keep_open(&self) {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .keep_open();
+    }
 }
 
 /// Everything the round trip does to the outside world; a fake stands in for it in tests.
 pub trait Shell {
     fn editor_exists(&self) -> bool;
-    /// Emits the flush event to the editor window only; false when it could not be sent.
+    /// Emits the flush event to the editor window; false when it could not be sent. A page that is not
+    /// listening yet (still loading) counts as sent: nobody answers and the limit ends the wait.
     fn emit_flush(&self) -> bool;
     /// Calls `expired(generation)` once `FLUSH_LIMIT` has passed (one delayed task, no polling).
     fn arm(&self, generation: u64);
@@ -93,7 +109,7 @@ pub fn request(round: &Round, shell: &impl Shell, after: After) {
         return;
     };
     if !shell.emit_flush() {
-        // Nobody can answer: do not wait the limit out.
+        // The event did not go out, so nobody will answer: do not wait the limit out.
         return expired(round, shell, generation);
     }
     shell.arm(generation);
@@ -245,6 +261,19 @@ mod tests {
         assert_ne!(old, new);
         assert_eq!(f.finish(old), None);
         assert_eq!(f.finish(new), Some(After::Exit));
+    }
+
+    #[test]
+    fn opening_the_editor_again_drops_a_held_close_but_not_a_held_exit() {
+        let mut f = Flush::default();
+        let old = f.begin(After::CloseEditor);
+        f.keep_open();
+        // Neither the late answer nor the old timer closes the window the user asked for again.
+        assert_eq!(f.finish(None), None);
+        assert_eq!(f.finish(old), None);
+        f.begin(After::Exit);
+        f.keep_open();
+        assert_eq!(f.finish(None), Some(After::Exit));
     }
 
     #[test]

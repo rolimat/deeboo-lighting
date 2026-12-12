@@ -117,8 +117,12 @@ impl Windows for AppHandle {
         let shown = self
             .get_webview_window(EDITOR)
             .is_some_and(|w| w.unminimize().is_ok() && w.set_focus().is_ok());
-        if shown && let Err(e) = self.emit_to(EDITOR, SECTION_EVENT, section) {
-            log::warn!("editor section not delivered: {e}");
+        if shown {
+            // Opened again while its close was waiting for the flush: the window stays.
+            self.state::<crate::editor_flush::Round>().keep_open();
+            if let Err(e) = self.emit_to(EDITOR, SECTION_EVENT, section) {
+                log::warn!("editor section not delivered: {e}");
+            }
         }
         shown
     }

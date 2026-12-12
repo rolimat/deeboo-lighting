@@ -91,9 +91,26 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     )
 }
 
+/// What a menu item of ours asks for; the predefined items are handled by macOS.
+fn action(id: &str) -> Option<After> {
+    (id == QUIT_ID).then_some(After::Exit)
+}
+
 #[allow(clippy::needless_pass_by_value)] // tauri passes the event by value
 pub fn on_event(app: &AppHandle, event: MenuEvent) {
-    if event.id() == QUIT_ID {
-        request_app(app, After::Exit);
+    if let Some(after) = action(event.id().as_ref()) {
+        request_app(app, after);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_our_quit_item_asks_for_an_exit() {
+        assert_eq!(action(QUIT_ID), Some(After::Exit));
+        assert_eq!(action("copy"), None);
+        assert_eq!(action(""), None);
     }
 }

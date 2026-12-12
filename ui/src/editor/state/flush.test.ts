@@ -59,6 +59,19 @@ it("a_rejected_or_throwing_callback_stops_neither_the_others_nor_the_answer", as
   off.forEach((o) => o());
 });
 
+it("a_field_still_being_typed_in_is_committed_before_the_callbacks_run", async () => {
+  // WebKit fires `change` on blur, so a value typed but not yet committed reaches its handler first.
+  const input = document.body.appendChild(document.createElement("input"));
+  input.focus();
+  const order: string[] = [];
+  input.addEventListener("blur", () => order.push("blur"));
+  const off = onFlush(() => void order.push("flush"));
+  await f.fake.requestClose();
+  expect(order).toEqual(["blur", "flush"]);
+  off();
+  input.remove();
+});
+
 it("an_unregistered_callback_is_not_called", async () => {
   let calls = 0;
   onFlush(async () => void calls++)();

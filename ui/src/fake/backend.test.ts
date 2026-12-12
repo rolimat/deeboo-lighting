@@ -194,6 +194,8 @@ describe("fake backend", () => {
     await f.invoke("editor_flushed", {});
     await both;
     expect(asked).toHaveLength(1);
+    // Like Rust: the quit upgrades the held close, and one action runs.
+    expect(f.performed).toEqual(["exit"]);
   });
 
   it("emit_delivers_a_copy_of_the_payload", async () => {

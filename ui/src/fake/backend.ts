@@ -272,22 +272,31 @@ export function createFakeBackend(seed: Partial<FakeState> = {}): FakeBackend {
   // The flush round trip: Rust's `editor_flush.rs`. No listener = no editor window = the action is immediate.
   let answer: (() => void) | null = null;
   let round: Promise<void> | null = null;
-  const flushRound = (): Promise<void> => {
-    if (!listeners.get("editor-flush")?.size) return Promise.resolve();
-    round ??= new Promise<void>((done) => {
+  // One held action, as in Rust: a quit upgrades a held close, and it is performed once.
+  let held: "close" | "exit" | null = null;
+  const flushRound = (after: "close" | "exit"): Promise<void> => {
+    if (round) {
+      if (after === "exit") held = "exit";
+      return round;
+    }
+    if (!listeners.get("editor-flush")?.size) {
+      performed.push(after);
+      return Promise.resolve();
+    }
+    held = after;
+    round = new Promise<void>((done) => {
       answer = done;
       emit("editor-flush", null);
     }).then(() => {
+      if (held) performed.push(held);
       round = null;
       answer = null;
+      held = null;
     });
     return round;
   };
   const own: { [K in keyof Commands]?: Handler<K> } = {
-    quit: async () => {
-      await flushRound();
-      performed.push("exit");
-    },
+    quit: () => flushRound("exit"),
     editor_flushed: () => answer?.(),
   };
   const emit: FakeBackend["emit"] = (event, payload) => {
@@ -314,10 +323,7 @@ export function createFakeBackend(seed: Partial<FakeState> = {}): FakeBackend {
     },
     resizeWindow: () => Promise.resolve(),
     performed,
-    async requestClose() {
-      await flushRound();
-      performed.push("close");
-    },
+    requestClose: () => flushRound("close"),
     calls: (cmd) => (log.get(cmd) ?? []) as never,
     on(cmd, handler) {
       // The one cast: TS cannot correlate a generic K across the mapped type when writing.
