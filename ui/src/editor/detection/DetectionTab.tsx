@@ -4,6 +4,7 @@ import { api, type DetectorEvent, type Thresholds } from "../api";
 import { help } from "../shell/Help";
 import { H } from "../help-texts";
 import { ChangesSlider } from "./ChangesSlider";
+import { onFlush } from "../state/flush";
 import { DEFAULTS } from "./defaults";
 import { pushBeat } from "./history";
 import { Timeline } from "./Timeline";
@@ -141,12 +142,20 @@ export function DetectionTab({ onGoSetup }: { onGoSetup: () => void }) {
       .then(keep, () => {});
     api.detectionWatch(true).catch(() => setError("Detection unavailable."));
     document.addEventListener("visibilitychange", paint);
+    // Thresholds not yet sent go out when the tab closes, the window closes or the app quits.
+    const flushPending = async () => {
+      clearTimeout(timer.current);
+      const next = pending.current;
+      pending.current = null;
+      if (next) await api.setDetectionThresholds(next);
+    };
+    const offFlush = onFlush(flushPending);
     return () => {
       alive = false;
+      offFlush();
       offs.forEach((u) => u());
       document.removeEventListener("visibilitychange", paint);
-      clearTimeout(timer.current);
-      if (pending.current) void api.setDetectionThresholds(pending.current).catch(() => {});
+      void flushPending().catch(() => {});
       void api.detectionWatch(false).catch(() => {});
     };
   }, []);
