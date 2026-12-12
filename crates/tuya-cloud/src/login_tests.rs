@@ -226,13 +226,13 @@ fn devices_handler(req: &HttpRequest) -> Result<String, CloudError> {
         if v["homeId"] == "111" {
             Ok(reply(
                 req,
-                r#"[{"id":"d1","name":"Strip","category":"dd","product_name":"JSK","online":true,"local_key":"LK1","extra":1}]"#,
+                r#"[{"id":"d1","name":"Strip","category":"dd","product_name":"JSK","online":true,"local_key":"LK1LK1LK1LK1LK1L","extra":1}]"#,
             ))
         } else {
             assert_eq!(plain.as_str(), r#"{"homeId":"222"}"#);
             Ok(reply(
                 req,
-                r#"[{"id":"d2","name":"Bulb","category":"dj","product_name":"B","online":false,"local_key":"LK2"}]"#,
+                r#"[{"id":"d2","name":"Bulb","category":"dj","product_name":"B","online":false,"local_key":"LK2LK2LK2LK2LK2L"}]"#,
             ))
         }
     } else {
@@ -248,7 +248,10 @@ fn lists_devices_across_homes_and_flags_light_strips() {
     assert_eq!(devs[0].id, "d1");
     assert!(devs[0].is_light_strip());
     assert!(devs[0].online);
-    assert_eq!(devs[0].local_key.expose_secret(), "LK1");
+    assert_eq!(
+        devs[0].local_key.as_ref().unwrap().expose_secret(),
+        "LK1LK1LK1LK1LK1L"
+    );
     assert!(!devs[1].is_light_strip());
     assert!(
         f.urls()
@@ -257,19 +260,68 @@ fn lists_devices_across_homes_and_flags_light_strips() {
     );
 }
 
-#[test]
-fn device_missing_local_key_is_decode_error() {
-    let f = Fake::new(|r| {
+const GOOD_KEY: &str = "0123456789abcdef";
+
+fn list_with(devs: &str) -> Vec<CloudDevice> {
+    let devs = devs.to_owned();
+    let f = Fake::new(move |r| {
         if r.url.contains("/users/homes") {
             Ok(reply(r, r#"[{"ownerId":1}]"#))
         } else {
-            Ok(reply(
-                r,
-                r#"[{"id":"d","name":"n","category":"dd","product_name":"p","online":true}]"#,
-            ))
+            Ok(reply(r, &devs))
         }
     });
-    assert_eq!(list_devices(&f, &session()).err(), Some(CloudError::Decode));
+    list_devices(&f, &session()).unwrap()
+}
+
+#[test]
+fn hub_without_local_key_is_listed_unusable_and_the_strip_stays_usable() {
+    let devs = list_with(&format!(
+        r#"[{{"id":"s","name":"Strip","category":"dd","product_name":"p","online":true,"local_key":"{GOOD_KEY}"}},
+            {{"id":"h","name":"Hub","category":"wg2","product_name":"p","online":true}}]"#
+    ));
+    assert_eq!(devs.len(), 2);
+    assert!(devs[0].local_key.is_some());
+    assert!(devs[1].local_key.is_none());
+    assert!(!format!("{:?}", devs[0]).contains(GOOD_KEY));
+}
+
+#[test]
+fn null_fields_parse_with_defaults_and_null_key_is_unusable() {
+    let devs = list_with(
+        r#"[{"id":"d","name":null,"category":null,"product_name":null,"online":null,"local_key":null}]"#,
+    );
+    assert_eq!(devs.len(), 1);
+    assert_eq!(devs[0].name, "");
+    assert!(!devs[0].online);
+    assert!(!devs[0].is_light_strip());
+    assert!(devs[0].local_key.is_none());
+}
+
+#[test]
+fn key_of_the_wrong_length_is_unusable() {
+    let long = format!("{GOOD_KEY}0");
+    let devs = list_with(&format!(
+        r#"[{{"id":"a","local_key":"short"}},{{"id":"b","local_key":"{long}"}},{{"id":"c","local_key":5}}]"#
+    ));
+    assert_eq!(devs.len(), 3);
+    assert!(devs.iter().all(|d| d.local_key.is_none()));
+}
+
+#[test]
+fn entries_without_an_id_are_skipped_and_lists_are_bounded() {
+    let devs = list_with(r#"[{"name":"x"},"junk",null,{"id":"ok"}]"#);
+    assert_eq!(devs.len(), 1);
+    assert_eq!(devs[0].id, "ok");
+    let many = format!(
+        "[{}]",
+        (0..300)
+            .map(|i| format!(r#"{{"id":"d{i}"}}"#))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    let devs = list_with(&many);
+    assert_eq!(devs.len(), 200);
 }
 
 #[test]
@@ -281,6 +333,21 @@ fn api_error_on_signed_call_carries_code() {
             code: "2017".into()
         })
     );
+}
+
+#[test]
+fn api_error_text_is_bounded_and_has_no_control_chars() {
+    let body = format!(
+        r#"{{"success":false,"code":"x\ny\u001b[31m{}"}}"#,
+        "z".repeat(500)
+    );
+    let f = Fake::new(move |_| Ok(body.clone()));
+    let Some(CloudError::Api { code }) = start_login(&f, &code()).err() else {
+        panic!("expected Api");
+    };
+    assert!(code.chars().count() <= 32);
+    assert!(code.chars().all(|c| !c.is_control()));
+    assert!(code.starts_with("xy"));
 }
 
 #[test]
@@ -352,7 +419,7 @@ fn debug_output_never_contains_secrets() {
         category: "dd".into(),
         product_name: "p".into(),
         online: true,
-        local_key: "LK-SECRET".to_owned().into(),
+        local_key: Some("LK-SECRET".to_owned().into()),
     };
     let qr = QrLogin::for_token("TKN-SECRET");
     let uc = UserCode::parse("UC-SECRET".replace('-', "").as_str()).unwrap();
@@ -391,12 +458,12 @@ fn ureq_transport_refuses_plain_http_without_connecting() {
 
 #[test]
 fn device_list_parses_key_into_secret() {
-    let devs: Vec<CloudDevice> = serde_json::from_str(
-        r#"[{"id":"d","name":"n","category":"dd","product_name":"p","online":true,"local_key":"LK-PLAIN"}]"#,
-    )
-    .unwrap();
-    assert!(!format!("{devs:?}").contains("LK-PLAIN"));
-    assert_eq!(devs[0].local_key.expose_secret(), "LK-PLAIN");
+    let devs = list_with(&format!(r#"[{{"id":"d","local_key":"{GOOD_KEY}"}}]"#));
+    assert!(!format!("{devs:?}").contains(GOOD_KEY));
+    assert_eq!(
+        devs[0].local_key.as_ref().unwrap().expose_secret(),
+        GOOD_KEY
+    );
 }
 
 #[test]
@@ -504,7 +571,7 @@ mod props {
         }
 
         #[test]
-        fn parsed_device_never_exposes_local_key_in_debug(key in "[A-Za-z0-9]{16,40}") {
+        fn parsed_device_never_exposes_local_key_in_debug(key in "[A-Za-z0-9]{16}") {
             let json = serde_json::json!([{"id":"d","name":"n","category":"dd",
                 "product_name":"p","online":true,"local_key": key}]);
             let f = Fake::new(move |r| {
@@ -517,7 +584,7 @@ mod props {
             let devs = list_devices(&f, &session()).unwrap();
             let shown = format!("{devs:?}");
             prop_assert!(!shown.contains(&key));
-            prop_assert_eq!(devs[0].local_key.expose_secret(), key.as_str());
+            prop_assert_eq!(devs[0].local_key.as_ref().unwrap().expose_secret(), key.as_str());
         }
     }
 }
@@ -543,4 +610,137 @@ fn successful_run_ends_with_the_expire_post() {
     let last = seen.last().unwrap();
     assert_eq!(last.method, Method::Post);
     assert!(last.url.ends_with("/v1.0/m/token/terminal/expire"));
+}
+
+#[test]
+fn a_device_whose_key_is_not_a_string_is_listed_without_a_key() {
+    let devs = list_with(&format!(
+        r#"[{{"id":"a","local_key":5}},{{"id":"b","local_key":["{GOOD_KEY}"]}},{{"id":"c","local_key":{{"k":"{GOOD_KEY}"}}}},{{"id":"d","local_key":true}}]"#
+    ));
+    assert_eq!(devs.len(), 4);
+    assert!(devs.iter().all(|d| d.local_key.is_none()));
+}
+
+#[test]
+fn a_key_of_the_wrong_length_is_dropped() {
+    let devs = list_with(&format!(
+        r#"[{{"id":"a","local_key":"{}"}}]"#,
+        &GOOD_KEY[1..]
+    ));
+    assert_eq!(devs.len(), 1);
+    assert!(devs[0].local_key.is_none());
+}
+
+#[test]
+fn a_device_without_an_id_is_skipped() {
+    let devs = list_with(&format!(
+        r#"[{{"name":"x","local_key":"{GOOD_KEY}"}},{{"id":"","name":"y"}}]"#
+    ));
+    assert!(devs.is_empty());
+}
+
+#[test]
+fn a_long_name_is_cut_to_max_field_chars() {
+    let devs = list_with(&format!(r#"[{{"id":"a","name":"{}"}}]"#, "n".repeat(500)));
+    assert_eq!(devs[0].name.chars().count(), 128);
+}
+
+#[test]
+fn debug_of_the_device_list_and_session_shows_no_secret() {
+    let devs = list_with(&format!(r#"[{{"id":"a","local_key":"{GOOD_KEY}"}}]"#));
+    let out = format!("{devs:?}{:?}", session());
+    for secret in [GOOD_KEY, ACCESS, REFRESH, "term1"] {
+        assert!(!out.contains(secret));
+    }
+}
+
+#[test]
+fn revoke_sends_the_access_token_and_terminal_id() {
+    let f = Fake::new(|r| Ok(reply(r, "true")));
+    revoke(&f, session()).unwrap();
+    let seen = f.seen.borrow();
+    let req = seen.last().unwrap();
+    let plain = crypto::decrypt_response(&raw_encdata(req), &secret_of(req)).unwrap();
+    assert_eq!(
+        plain.as_str(),
+        r#"{"accessToken":"at-SECRET","terminalId":"term1"}"#
+    );
+}
+
+#[test]
+fn a_token_reply_with_a_wrong_typed_or_empty_token_is_a_decode_error() {
+    for bad in ["5", r#""""#, "null"] {
+        let body = format!(
+            r#"{{"success":true,"result":{{"access_token":{bad},"refresh_token":"r","terminal_id":"t","endpoint":"https://apigw.tuyaeu.com"}}}}"#
+        );
+        let f = Fake::new(move |_| Ok(body.clone()));
+        assert_eq!(
+            poll_login(&f, &code(), &qr()).err(),
+            Some(CloudError::Decode),
+            "{bad}"
+        );
+    }
+    let f = Fake::new(|_| {
+        Ok(r#"{"success":true,"result":{"endpoint":"https://apigw.tuyaeu.com","access_token":"a","terminal_id":"t"}}"#.into())
+    });
+    assert_eq!(
+        poll_login(&f, &code(), &qr()).err(),
+        Some(CloudError::Decode)
+    );
+}
+
+#[test]
+fn an_empty_or_missing_or_odd_qr_token_is_a_decode_error() {
+    for body in [
+        r#"{"success":true,"result":{"qrcode":""}}"#,
+        r#"{"success":true,"result":{"qrcode":5}}"#,
+        r#"{"success":true,"result":{}}"#,
+        r#"{"success":true}"#,
+        r#"{"success":true,"result":{"qrcode":"a/b"}}"#,
+    ] {
+        let f = Fake::new(move |_| Ok(body.into()));
+        assert_eq!(
+            start_login(&f, &code()).err(),
+            Some(CloudError::Decode),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn a_duplicated_key_in_a_device_object_lets_the_last_value_win() {
+    let devs = list_with(&format!(
+        r#"[{{"id":"a","id":"a","name":"x","name":"y","local_key":"{GOOD_KEY}","local_key":"{GOOD_KEY}"}},{{"id":"strip","name":"Strip"}}]"#
+    ));
+    assert_eq!(devs.len(), 2);
+    assert_eq!(devs[0].name, "y");
+    assert!(devs[0].local_key.is_some());
+    assert_eq!(devs[1].id, "strip");
+}
+
+#[test]
+fn list_entries_that_are_not_objects_are_skipped() {
+    let devs = list_with(r#"[5,"x",null,[1],true,{"id":"a"}]"#);
+    assert_eq!(devs.len(), 1);
+    assert_eq!(devs[0].id, "a");
+}
+
+#[test]
+fn a_reply_that_is_valid_json_but_not_an_object_means_no_success() {
+    for body in ["null", "5", r#""x""#, "[true]"] {
+        let f = Fake::new(move |_| Ok(body.into()));
+        assert!(matches!(poll_login(&f, &code(), &qr()), Ok(None)), "{body}");
+        assert_eq!(
+            start_login(&f, &code()).err(),
+            Some(CloudError::Api {
+                code: "unknown".into()
+            }),
+            "{body}"
+        );
+    }
+    let f = Fake::new(|_| Ok("not json".into()));
+    assert_eq!(
+        poll_login(&f, &code(), &qr()).err(),
+        Some(CloudError::Decode)
+    );
 }

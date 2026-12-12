@@ -22,15 +22,30 @@ tauri-plugin-positioner = { version = "2", features = ["tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 log = "0.4"
 env_logger = "0.11"
-light-core = { path = "../crates/light-core" }
+light-core = { path = "../crates/light-core", features = ["serde"] }
+tuya-cloud = { path = "../crates/tuya-cloud" }
 rustuya = { version = "0.4", features = ["tokio"] }
 if-addrs = "0.15"
-secrecy = "0.10"
+secrecy = { version = "0.10", features = ["serde"] }
+zeroize = { version = "1", features = ["serde"] }
 base64 = "0.22"
 serde_json = "1"
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["time", "sync", "rt", "net"] }
 midir = "0.10"
 cpal = "0.15"
+rtrb = "0.3"
+qrcode = { version = "0.14", default-features = false }
+
+# Same versions midir already pulls: a notification client needs a thread with a run loop.
+[target.'cfg(target_os = "macos")'.dependencies]
+coremidi = "0.9.2"
+core-foundation = "0.10.1"
 
 [dev-dependencies]
+tuya-cloud = { path = "../crates/tuya-cloud", features = ["test-support"] }
+tokio = { version = "1", features = ["test-util"] }
 tempfile = "3"
+proptest = "1"
+assert_no_alloc = "1"
+ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
+light-core = { path = "../crates/light-core", features = ["serde", "ts"] }
