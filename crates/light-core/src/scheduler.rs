@@ -9,6 +9,16 @@ use crate::scene::{apply, diff};
 /// Minimum gap between two messages to the strip.
 pub const MESSAGE_GAP_US: u64 = 125_000;
 
+/// Lower bound of the lead (20 ms, one MIDI tick at 125 BPM). The first message of a step is planned `lead` before
+/// it, and the lead is never less than this floor. It goes out later only when the step is already due or closer than
+/// the lead (it is sent now) or when the gap from the previous send pushes it. Later messages of the same step follow
+/// at `MESSAGE_GAP_US` intervals, so they land after the step only when the lead is shorter than the time they need
+/// (with a lead of 300 ms and three messages, all three go out before the step).
+/// The engine raises the lead to one MIDI tick and a quarter at the current tempo (the quarter absorbs clock jitter),
+/// and a tick sends what is due before its pulse replans. With no lead a step's send time is the next half pulse,
+/// which replans and would drop it before it went out.
+pub const MIN_LEAD_US: u64 = 20_000;
+
 /// Matches no real scene, so the next diff repaints everything.
 const UNKNOWN: Colour = Some(Hsv {
     h: u16::MAX,
@@ -35,7 +45,9 @@ impl Scheduler {
     /// Replaces unsent messages with the diff of `desired` against the sent state.
     pub fn plan(&mut self, now_us: u64, step_at_us: u64, lead_us: u64, desired: &[Colour]) {
         self.pending.clear();
-        let mut at = step_at_us.saturating_sub(lead_us).max(now_us);
+        let mut at = step_at_us
+            .saturating_sub(lead_us.max(MIN_LEAD_US))
+            .max(now_us);
         if let Some(last) = self.last_send_us {
             at = at.max(last.saturating_add(MESSAGE_GAP_US));
         }

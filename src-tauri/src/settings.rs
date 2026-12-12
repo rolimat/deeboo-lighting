@@ -2,32 +2,34 @@
 //! The strip's `local_key` never goes through here (spec §12).
 
 use std::collections::BTreeMap;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::ops::RangeInclusive;
 use std::path::Path;
 
 use light_core::detect::DetectorParams;
 use serde::{Deserialize, Serialize};
 
-const MAX_NAME: usize = 63;
+const MAX_NAME: usize = 255;
 /// A real file is under 1 KiB; a bigger one is hand-edited garbage and must not be read whole.
 const MAX_BYTES: u64 = 64 << 10;
 
 /// `serde_json`'s own message echoes the offending value; only its kind and position are safe to log.
-fn describe(e: &serde_json::Error) -> String {
+pub(crate) fn describe(e: &serde_json::Error) -> String {
     format!("{:?} at {}:{}", e.classify(), e.line(), e.column())
 }
 
-fn read_capped(path: &Path) -> io::Result<Option<String>> {
+/// Reads at most `max` bytes: `None` when the file is bigger.
+pub(crate) fn read_capped(path: &Path, max: u64) -> io::Result<Option<String>> {
     let mut text = String::new();
     std::fs::File::open(path)?
-        .take(MAX_BYTES + 1)
+        .take(max + 1)
         .read_to_string(&mut text)?;
-    Ok((text.len() as u64 <= MAX_BYTES).then_some(text))
+    Ok((text.len() as u64 <= max).then_some(text))
 }
 
 /// When the Dock icon shows; anything else is rejected by serde.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum ShowInDock {
     /// Only while the editor window is open.
@@ -48,23 +50,25 @@ pub const MAX_INPUTS: usize = 16;
 pub const SYSTEM_DEFAULT: &str = "";
 
 /// The detector settings that belong to one audio input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DetectorConfig {
     pub sensitivity: u8,
-    pub calm_kick_db: u8,
-    pub calm_high_db: u8,
-    pub riser_db: u8,
+    pub calm_kick_db: f32,
+    pub calm_high_db: f32,
+    pub riser_db: f32,
 }
 
 impl Default for DetectorConfig {
     /// The "Reset to defaults" values.
     fn default() -> Self {
+        let d = DetectorParams::default();
         Self {
             sensitivity: 5,
-            calm_kick_db: 16,
-            calm_high_db: 12,
-            riser_db: 7,
+            calm_kick_db: d.calm_kick_db,
+            calm_high_db: d.calm_high_db,
+            riser_db: d.riser_db,
         }
     }
 }
@@ -75,19 +79,20 @@ impl DetectorConfig {
             return Err("sensitivity must be 1 to 10".into());
         }
         if !CALM_KICK_DB.contains(&self.calm_kick_db) {
-            return Err("kick threshold must be 8 to 30 dB".into());
+            return Err(range_msg("kick", &CALM_KICK_DB));
         }
         if !CALM_HIGH_DB.contains(&self.calm_high_db) {
-            return Err("highs threshold must be 6 to 24 dB".into());
+            return Err(range_msg("highs", &CALM_HIGH_DB));
         }
         if !RISER_DB.contains(&self.riser_db) {
-            return Err("riser threshold must be 3 to 15 dB".into());
+            return Err(range_msg("riser", &RISER_DB));
         }
         Ok(())
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct Settings {
     pub midi_source: Option<String>,
@@ -101,12 +106,12 @@ pub struct Settings {
     /// 0..=500.
     pub lead_ms: u16,
     pub lights_on: bool,
-    /// Detection panel: whole dB under the learned level that count as quiet. 8..=30.
-    pub calm_kick_db: u8,
+    /// Detection panel: dB under the learned level that count as quiet. 8..=30.
+    pub calm_kick_db: f32,
     /// 6..=24.
-    pub calm_high_db: u8,
-    /// Rise of the bar means of highs that makes a riser. 3..=15.
-    pub riser_db: u8,
+    pub calm_high_db: f32,
+    /// Rise of the bar means of highs that makes a riser. 2..=15.
+    pub riser_db: f32,
     /// Show the `?` help tooltips in the editor.
     pub help_tooltips: bool,
     pub show_in_dock: ShowInDock,
@@ -115,12 +120,24 @@ pub struct Settings {
     pub detector_by_input: BTreeMap<String, DetectorConfig>,
 }
 
-pub const CALM_KICK_DB: RangeInclusive<u8> = 8..=30;
-pub const CALM_HIGH_DB: RangeInclusive<u8> = 6..=24;
-pub const RISER_DB: RangeInclusive<u8> = 3..=15;
+/// Nearest tenth of a dB.
+#[must_use]
+pub fn round_db(x: f32) -> f32 {
+    (x * 10.0).round() / 10.0
+}
+
+pub const CALM_KICK_DB: RangeInclusive<f32> = 8.0..=30.0;
+pub const CALM_HIGH_DB: RangeInclusive<f32> = 6.0..=24.0;
+pub const RISER_DB: RangeInclusive<f32> = 2.0..=15.0;
+
+/// "<what> threshold must be <lo> to <hi> dB", from the range constant (whole dB).
+fn range_msg(what: &str, r: &RangeInclusive<f32>) -> String {
+    format!("{what} threshold must be {} to {} dB", r.start(), r.end())
+}
 
 impl Default for Settings {
     fn default() -> Self {
+        let d = DetectorParams::default();
         Settings {
             midi_source: None,
             audio_input: None,
@@ -129,9 +146,9 @@ impl Default for Settings {
             brightness_pct: 100,
             lead_ms: 100,
             lights_on: true,
-            calm_kick_db: 16,
-            calm_high_db: 12,
-            riser_db: 7,
+            calm_kick_db: d.calm_kick_db,
+            calm_high_db: d.calm_high_db,
+            riser_db: d.riser_db,
             help_tooltips: true,
             show_in_dock: ShowInDock::Editor,
             detector_by_input: BTreeMap::new(),
@@ -139,13 +156,9 @@ impl Default for Settings {
     }
 }
 
-fn check_name(what: &str, name: Option<&String>) -> Result<(), String> {
+pub(crate) fn check_name(what: &str, name: Option<&String>) -> Result<(), String> {
     let Some(n) = name else { return Ok(()) };
-    if n.trim() != n
-        || n.is_empty()
-        || n.chars().count() > MAX_NAME
-        || n.chars().any(char::is_control)
-    {
+    if n.is_empty() || n.chars().count() > MAX_NAME || n.chars().any(char::is_control) {
         return Err(format!("invalid {what} name"));
     }
     Ok(())
@@ -177,6 +190,22 @@ impl Settings {
             return Err("lead must be 0 to 500 ms".into());
         }
         Ok(())
+    }
+
+    /// Snaps every threshold (top-level and per input) to a tenth of a dB.
+    pub fn round_thresholds(&mut self) {
+        for (k, h, r) in std::iter::once((
+            &mut self.calm_kick_db,
+            &mut self.calm_high_db,
+            &mut self.riser_db,
+        ))
+        .chain(
+            self.detector_by_input
+                .values_mut()
+                .map(|c| (&mut c.calm_kick_db, &mut c.calm_high_db, &mut c.riser_db)),
+        ) {
+            (*k, *h, *r) = (round_db(*k), round_db(*h), round_db(*r));
+        }
     }
 
     /// The active input's detector settings.
@@ -237,7 +266,7 @@ impl Settings {
 /// Defaults on a missing, corrupt or invalid file.
 #[must_use]
 pub fn load(path: &Path) -> Settings {
-    let text = match read_capped(path) {
+    let text = match read_capped(path, MAX_BYTES) {
         Ok(Some(t)) => t,
         Ok(None) => {
             log::warn!("settings too large, using defaults");
@@ -253,14 +282,24 @@ pub fn load(path: &Path) -> Settings {
         }
     };
     match serde_json::from_str::<Settings>(&text) {
-        Ok(s) => match s.validate() {
-            Ok(()) => s,
-            Err(e) => {
-                log::warn!("settings invalid, using defaults: {e}");
-                keep_aside(path);
-                Settings::default()
+        Ok(mut s) => {
+            // The riser range used to start at 1 dB: raise old values instead of resetting the file.
+            let min = *RISER_DB.start();
+            s.riser_db = s.riser_db.max(min);
+            for c in s.detector_by_input.values_mut() {
+                c.riser_db = c.riser_db.max(min);
             }
-        },
+            // Same order as `AppState::persist`: a 7.96 that saves as 8.0 must load as 8.0.
+            s.round_thresholds();
+            match s.validate() {
+                Ok(()) => s,
+                Err(e) => {
+                    log::warn!("settings invalid, using defaults: {e}");
+                    keep_aside(path);
+                    Settings::default()
+                }
+            }
+        }
         Err(e) => {
             log::warn!("settings corrupt, using defaults: {}", describe(&e));
             keep_aside(path);
@@ -269,25 +308,36 @@ pub fn load(path: &Path) -> Settings {
     }
 }
 
-/// Spec §12: an invalid file is copied to `<name>.bad` so the next save never loses the user's data.
-fn keep_aside(path: &Path) {
-    let bad = path.with_extension("json.bad");
-    if let Err(e) = std::fs::copy(path, &bad) {
-        log::warn!("cannot keep a copy of the invalid settings: {e}");
+/// Spec §12: an invalid file is copied to `<name>.json.bad` so the next save never loses the user's data.
+pub(crate) fn keep_aside(path: &Path) {
+    if let Err(e) = std::fs::copy(path, path.with_extension("json.bad")) {
+        log::warn!("cannot keep a copy of an invalid file: {e}");
     }
 }
 
-/// Writes to a temp file next to `path`, then renames over it.
-///
-/// # Errors
-/// Returns the I/O (or serialisation) error.
-pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
+/// Writes `bytes` to a temp file next to `path`, then renames over it. With `durable` the temp file
+/// is synced to disk before the rename, so a power loss never leaves an empty file in place.
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(s)?)?;
+    if durable {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    } else {
+        std::fs::write(&tmp, bytes)?;
+    }
     std::fs::rename(&tmp, path)
+}
+
+/// Atomic write of the settings file.
+///
+/// # Errors
+/// Returns the I/O (or serialisation) error.
+pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
+    write_atomic(path, &serde_json::to_vec_pretty(s)?, true)
 }
 
 /// Detector thresholds: the panel sets the base, the popover's sensitivity shifts the calm ones
@@ -296,9 +346,9 @@ pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
 pub fn detector_params(s: &Settings) -> DetectorParams {
     let shift = f32::from(s.sensitivity) - 5.0;
     DetectorParams {
-        calm_kick_db: f32::from(s.calm_kick_db) - shift,
-        calm_high_db: f32::from(s.calm_high_db) - shift,
-        riser_db: f32::from(s.riser_db),
+        calm_kick_db: s.calm_kick_db - shift,
+        calm_high_db: s.calm_high_db - shift,
+        riser_db: s.riser_db,
         ..DetectorParams::default()
     }
 }
@@ -311,6 +361,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("settings.json");
         (dir, p)
+    }
+
+    #[test]
+    fn keep_aside_copies_next_to_the_file_as_json_bad() {
+        let (_d, p) = tmp();
+        std::fs::write(&p, b"x").unwrap();
+        keep_aside(&p);
+        assert_eq!(std::fs::read(p.with_extension("json.bad")).unwrap(), b"x");
     }
 
     #[test]
@@ -439,6 +497,19 @@ mod tests {
     }
 
     #[test]
+    fn a_durable_save_leaves_the_new_file_and_no_temp_file() {
+        let (d, p) = tmp();
+        save(&p, &Settings::default()).unwrap();
+        let s = Settings {
+            phrase_bars: 16,
+            ..Settings::default()
+        };
+        save(&p, &s).unwrap();
+        assert_eq!(load(&p), s);
+        assert!(!d.path().join("settings.json.tmp").exists());
+    }
+
+    #[test]
     fn save_creates_missing_config_dir() {
         let (d, _) = tmp();
         let p = d.path().join("fresh").join("config").join("settings.json");
@@ -455,9 +526,33 @@ mod tests {
         assert!(with("ok name").validate().is_ok());
         assert!(with("bad\nname").validate().is_err());
         assert!(with("").validate().is_err());
-        assert!(with(" padded").validate().is_err());
-        assert!(with(&"a".repeat(64)).validate().is_err());
-        assert!(with(&"a".repeat(63)).validate().is_ok());
+        assert!(with(&"a".repeat(256)).validate().is_err());
+        assert!(with(&"a".repeat(255)).validate().is_ok());
+    }
+
+    #[test]
+    fn a_name_with_a_trailing_space_is_accepted() {
+        let n = "USB Audio CODEC ";
+        assert!(on(Some(n)).validate().is_ok());
+        let midi = Settings {
+            midi_source: Some(n.into()),
+            ..Settings::default()
+        };
+        assert!(midi.validate().is_ok());
+    }
+
+    #[test]
+    fn check_name_refuses_tab_nul_and_next_line_but_accepts_only_spaces() {
+        for bad in ["a\tb", "a\0b", "a\u{85}b"] {
+            assert!(check_name("x", Some(&bad.to_string())).is_err(), "{bad:?}");
+        }
+        // The system may report a name of only spaces.
+        assert!(check_name("x", Some(&"   ".to_string())).is_ok());
+    }
+
+    #[test]
+    fn a_100_char_name_is_accepted() {
+        assert!(on(Some(&"a".repeat(100))).validate().is_ok());
     }
 
     fn on(input: Option<&str>) -> Settings {
@@ -498,20 +593,20 @@ mod tests {
                 ..away.clone()
             },
         );
-        assert_eq!((back.sensitivity, back.calm_kick_db), (8, 20));
+        assert_eq!((back.sensitivity, back.calm_kick_db), (8, 20.0));
     }
 
     #[test]
     fn each_input_keeps_its_thresholds() {
         let a = Settings {
             sensitivity: 9,
-            riser_db: 4,
+            riser_db: 4.0,
             ..on(Some("Mic A"))
         };
         let b = saved(&a, on(Some("Mic B")));
         assert_eq!(b.detector(), DetectorConfig::default());
         let b = Settings {
-            calm_high_db: 20,
+            calm_high_db: 20.0,
             ..b
         };
         let a2 = saved(
@@ -521,7 +616,10 @@ mod tests {
                 ..b.clone()
             },
         );
-        assert_eq!((a2.sensitivity, a2.riser_db, a2.calm_high_db), (9, 4, 12));
+        assert_eq!(
+            (a2.sensitivity, a2.riser_db, a2.calm_high_db),
+            (9, 4.0, 12.0)
+        );
         let b2 = saved(
             &a2,
             Settings {
@@ -529,7 +627,7 @@ mod tests {
                 ..a2.clone()
             },
         );
-        assert_eq!((b2.sensitivity, b2.calm_high_db), (5, 20));
+        assert_eq!((b2.sensitivity, b2.calm_high_db), (5, 20.0));
         let sys = saved(
             &b2,
             Settings {
@@ -583,11 +681,18 @@ mod tests {
         assert!(with("USB", ok).validate().is_ok());
         assert!(with(SYSTEM_DEFAULT, ok).validate().is_ok());
         assert!(with("bad\nname", ok).validate().is_err());
-        assert!(with(" x", ok).validate().is_err());
+        assert!(with("x ", ok).validate().is_ok());
+        assert!(with(&"x".repeat(256), ok).validate().is_err());
         assert!(
-            with("USB", DetectorConfig { riser_db: 99, ..ok })
-                .validate()
-                .is_err()
+            with(
+                "USB",
+                DetectorConfig {
+                    riser_db: 99.0,
+                    ..ok
+                }
+            )
+            .validate()
+            .is_err()
         );
         let mut many = Settings::default();
         for i in 0..=MAX_INPUTS {
@@ -597,28 +702,126 @@ mod tests {
     }
 
     #[test]
+    fn the_reset_defaults_are_the_detector_defaults() {
+        let d = DetectorParams::default();
+        let want = (d.calm_kick_db, d.calm_high_db, d.riser_db);
+        let c = DetectorConfig::default();
+        assert_eq!((c.calm_kick_db, c.calm_high_db, c.riser_db), want);
+        let s = Settings::default();
+        assert_eq!((s.calm_kick_db, s.calm_high_db, s.riser_db), want);
+    }
+
+    /// The defaults follow the detector: a retune outside the panel's ranges must fail here, not
+    /// on a user's first save.
+    #[test]
+    fn the_defaults_are_valid() {
+        assert!(Settings::default().validate().is_ok());
+        assert!(DetectorConfig::default().validate().is_ok());
+    }
+
+    #[test]
+    fn the_threshold_range_messages_are_pinned() {
+        let bad = |f: fn(&mut DetectorConfig)| {
+            let mut c = DetectorConfig::default();
+            f(&mut c);
+            c.validate().unwrap_err()
+        };
+        assert_eq!(
+            bad(|c| c.calm_kick_db = 99.0),
+            "kick threshold must be 8 to 30 dB"
+        );
+        assert_eq!(
+            bad(|c| c.calm_high_db = 99.0),
+            "highs threshold must be 6 to 24 dB"
+        );
+        assert_eq!(
+            bad(|c| c.riser_db = 99.0),
+            "riser threshold must be 2 to 15 dB"
+        );
+    }
+
+    #[test]
     fn thresholds_default_to_the_detector_and_old_files_load() {
         let d = DetectorParams::default();
         let s = Settings::default();
         assert_eq!(
-            (
-                f32::from(s.calm_kick_db),
-                f32::from(s.calm_high_db),
-                f32::from(s.riser_db)
-            ),
+            (s.calm_kick_db, s.calm_high_db, s.riser_db),
             (d.calm_kick_db, d.calm_high_db, d.riser_db)
         );
         let old: Settings = serde_json::from_str(r#"{"sensitivity":7}"#).unwrap();
-        assert_eq!((old.sensitivity, old.calm_kick_db), (7, 16));
+        assert_eq!((old.sensitivity, old.calm_kick_db), (7, 16.0));
         let bad = |f: fn(&mut Settings)| {
             let mut s = Settings::default();
             f(&mut s);
             s.validate().is_err()
         };
-        assert!(bad(|s| s.calm_kick_db = 7) && bad(|s| s.calm_kick_db = 31));
-        assert!(bad(|s| s.calm_high_db = 5) && bad(|s| s.calm_high_db = 25));
-        assert!(bad(|s| s.riser_db = 2) && bad(|s| s.riser_db = 16));
-        assert!(!bad(|s| s.riser_db = 15));
+        assert!(
+            bad(|s| s.calm_kick_db = 7.0)
+                && bad(|s| s.calm_kick_db = 31.0)
+                && bad(|s| s.calm_kick_db = 7.9)
+                && bad(|s| s.calm_kick_db = f32::NAN)
+        );
+        assert!(bad(|s| s.calm_high_db = 5.0) && bad(|s| s.calm_high_db = 25.0));
+        assert!(
+            bad(|s| s.riser_db = 1.9) && bad(|s| s.riser_db = 16.0) && bad(|s| s.riser_db = 15.1)
+        );
+        assert!(!bad(|s| s.riser_db = 15.0) && !bad(|s| s.riser_db = 2.0));
+        assert!(bad(|s| s.riser_db = f32::INFINITY));
+    }
+
+    #[test]
+    fn load_rounds_thresholds_before_validating() {
+        let (_d, p) = tmp();
+        std::fs::write(&p, r#"{"calmKickDb":7.96,"phraseBars":4}"#).unwrap();
+        let s = load(&p);
+        assert_eq!((s.calm_kick_db, s.phrase_bars), (8.0, 4));
+    }
+
+    #[test]
+    fn old_integer_settings_file_loads() {
+        let (_d, p) = tmp();
+        std::fs::write(
+            &p,
+            r#"{"calmKickDb":16,"calmHighDb":12,"riserDb":7,
+                "detectorByInput":{"USB":{"sensitivity":5,"calmKickDb":16,"calmHighDb":12,"riserDb":7}}}"#,
+        )
+        .unwrap();
+        let s = load(&p);
+        assert_eq!(
+            (s.calm_kick_db, s.calm_high_db, s.riser_db),
+            (16.0, 12.0, 7.0)
+        );
+        let u = s.detector_by_input["USB"];
+        assert_eq!(
+            (u.calm_kick_db, u.calm_high_db, u.riser_db),
+            (16.0, 12.0, 7.0)
+        );
+    }
+
+    #[test]
+    fn old_riser_below_the_range_loads_clamped_and_keeps_the_rest() {
+        let (_d, p) = tmp();
+        std::fs::write(
+            &p,
+            r#"{"midiSource":"IAC Driver","brightnessPct":40,"riserDb":1.5,
+                "detectorByInput":{"USB":{"sensitivity":5,"calmKickDb":16,"calmHighDb":12,"riserDb":1.0}}}"#,
+        )
+        .unwrap();
+        let s = load(&p);
+        assert_eq!(s.riser_db, 2.0);
+        assert_eq!(s.detector_by_input["USB"].riser_db, 2.0);
+        assert_eq!(s.midi_source.as_deref(), Some("IAC Driver"));
+        assert_eq!(s.brightness_pct, 40);
+    }
+
+    #[test]
+    fn detector_params_shift_keeps_tenths() {
+        let s = Settings {
+            sensitivity: 7,
+            calm_kick_db: 14.3,
+            ..Settings::default()
+        };
+        assert!((detector_params(&s).calm_kick_db - 12.3).abs() < 1e-4);
     }
 
     #[test]
@@ -666,9 +869,9 @@ mod tests {
                             brightness_pct,
                             lead_ms,
                             lights_on,
-                            calm_kick_db: k,
-                            calm_high_db: h,
-                            riser_db: r,
+                            calm_kick_db: f32::from(k),
+                            calm_high_db: f32::from(h),
+                            riser_db: f32::from(r),
                             ..Settings::default()
                         }
                     },

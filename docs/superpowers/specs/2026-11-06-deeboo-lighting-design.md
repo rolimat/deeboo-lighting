@@ -142,6 +142,9 @@ El blanco es `S=0, V=1000` y se ve blanco.
   **estados intermedios y orden alterado**. Por tanto, hay que espaciar los mensajes.
 - Latencia: la tira acusa recibo en ~100 ms y devuelve el nuevo estado en ~400 ms. **No se ha medido** cuándo se ve el
   cambio.
+- Blanco y apagado alternos en toda la tira (medido el 2026-12-08): aplica los 12 cambios de 12 cada 240, 300, 400 y
+  500 ms, y devuelve cada estado 270–390 ms después del envío. Cada 125 y 180 ms informa de menos cambios (4 y 7 de 12),
+  aunque a la vista aplica más.
 - El ping ICMP tarda 1–2 s por el ahorro de energía del wifi, pero no afecta a la conexión TCP.
 
 ### 5.5 Obtención de la key: login con Smart Life por QR
@@ -242,6 +245,8 @@ como sin estas reglas.
   Límite (2026-11-13): si la textura suave dura más de 2 frases (64 beats sin posición), vuelve a **Ritmo** y las
   referencias se aprenden de nuevo con el nivel nuevo (p. ej. la siguiente canción es más baja). Un break de verdad
   (silencio) no termina así.
+- **Referencias por entrada (2026-11-14):** las referencias aprendidas se guardan por entrada de audio en
+  `detector-refs.json`, junto a `settings.json`, y sobreviven a los reinicios.
 - **Drop en el 1 de compás:** desde Subidón, si el beat 1 de un compás está lleno (bombo de vuelta con salto y
   sub-bajo), basta ese beat para pasar a **Ritmo**.
 - **Riser en la segunda mitad de la frase:** si el compás que cierra el riser está en la segunda mitad de la frase
@@ -262,6 +267,8 @@ como sin estas reglas.
   - Calma o Subidón en el 1 de frase: activa (+1 acierto, +1 falsa alarma, más rápida).
   - Compases alineados con el clock: activa tras la escucha del usuario (2026-11-11): el subidón que se retrasaba entra en un punto que el usuario da por bueno.
   - Riser de 3 compases: activa tras la escucha del usuario (2026-11-11): sin efecto medible con los compases alineados.
+  - Subidón más temprano (2026-11-21): approach a 8 compases y 2 dB (`approach_calm_beats` 32, `approach_bars` 8, `approach_above_db` 2; valores en §7 de `2026-11-21-earlier-buildup-and-debug-view-design.md`), tolerancia del riser `riser_tol_db`, 3 compases subiendo en cualquier punto de la frase (`riser_any_three`) (la regla de nivel se midió y se descartó). Detalle en `2026-11-21-earlier-buildup-and-debug-view-design.md` §2-§3.
+  - Bandas medias y densidad de golpes (2026-11-22): tres bandas de 150 Hz a 4 kHz y dos reglas de evidencia de subidón (`mid_flux`, `mid_hits`). Medidas el 2026-11-22: no mejoran las canciones de prueba; se quedan en el código **apagadas** por decisión del usuario; detalle en `2026-11-22-mid-bands-hit-density-design.md`.
 
 ### 6.3 Modelo
 
@@ -285,29 +292,25 @@ como sin estas reglas.
   - Por defecto *(mi decisión)*: Ritmo cada 1 frase; Calma, una secuencia por break; Subidón cada 2 compases.
   - **Paleta nueva en cada drop** *(mi decisión)*.
 - **Set de serie "Auto":** todo Generated y todas las paletas.
-- La app trae **~8 paletas y ~10 secuencias** de ejemplo *(mi decisión)*. Las paletas tienen que combinar, y para Calma,
-  Suave es un color claro.
+- La app trae **9 paletas** de serie y ninguna secuencia sembrada (las secuencias son las 33 fijas de §6.4; 35 antes de 2026-11-20)
+  *(2026-11-14)*. Las paletas tienen que combinar, y para Calma, Suave es un color claro. «Nueva paleta» crea una
+  paleta análoga en pastel.
 - Los cambios de secuencia o paleta caen siempre en un **límite de compás** (de frase, si el intervalo es en frases).
 
 ### 6.4 Generación en tiempo real
 
-Biblioteca de patrones por momento. Ejemplos dados por el usuario:
+Decisión del usuario 2026-11-14 (detalle y tablas en `2026-11-14-generated-sequences-palettes-fades-design.md`, que
+manda sobre esta sección):
 
-- **Ritmo:**
-  - mitades;
-  - extremos ↔ centro (1-3 y 8-10 en el beat 1, 4-7 en el beat 2);
-  - pares ↔ impares;
-  - cuartos, encendiendo 2 grupos y luego los otros 2;
-  - serpiente (1, 2, 3…);
-  - espejo.
-- **Calma:** solo algunos segmentos encendidos, que cambian o se desplazan despacio (cada 4–8 beats), con colores Suave.
-- **Subidón:** destellos de colores por grupos, juegos de segmentos y serpiente rápida, cada beat o medio beat.
-
-Reglas:
-- Los grupos espaciales (izquierda/derecha, arriba/abajo, centro/extremos) se calculan a partir de la **forma** dibujada.
-- Los patrones priorizan **pasos de un solo mensaje** (§6.5).
-- Generated produce una secuencia nueva en cada intervalo de cambio y alterna patrones y parámetros. *(constructor:
-  algoritmo de variación)*
+- Los 11 patrones parametrizados se sustituyen por **33 secuencias fijas**: 15 Ritmo, 10 Calma y 8 Subidón (eran 35 y 10; ver `2026-11-20-e2e-feedback-buildup-zoom-sidebar-design.md`).
+- Se definen sobre una **partición a lo largo de la tira** (orden de segmentos 1..N, no la forma dibujada; `parts.rs`)
+  en 4 partes: iguales si N es múltiplo de 4; si es múltiplo de 3 pero no de 4, 3 secciones iguales en las que la
+  central hace de partes 2 y 4; en otro caso simétricas, con el segmento central compartido si N es impar.
+- Ritmo cambia solo en beats enteros; cada cambio de Calma dura al menos 2 compases.
+- Los pasos priorizan un solo mensaje (§6.5). «Cualquier patrón» (Generated) **nunca repite** la secuencia anterior.
+- **Calma con fundidos:** cada secuencia Calma tiene un interruptor **Fade** (activado por defecto) que funde entre
+  pasos (`fade.rs`) durante 2 beats (un fotograma cada medio beat). Entrar o salir de Calma y cambiar de paleta son
+  cortes secos.
 
 ### 6.5 Motor de envío (estado → mensajes)
 
@@ -322,7 +325,13 @@ Reglas:
 4. **Sin retrasos acumulados:** si los mensajes de un paso no caben antes del siguiente, se descarta lo pendiente y se
    salta al estado del paso nuevo.
 5. **Compensación de latencia:** los envíos se adelantan respecto al beat, porque el clock permite saber cuándo cae el
-   siguiente. Ajuste avanzado en ms, con un valor inicial a calibrar en la prueba de aceptación.
+   siguiente. Ajuste avanzado en ms, con un valor inicial a calibrar en la prueba de aceptación. El adelanto real nunca
+   baja de un tick MIDI y cuarto al tempo actual (el cuarto absorbe el jitter del clock; 20 ms como mínimo): con 0 ms el envío coincidía con el
+   medio beat siguiente, que lo descartaba antes de salir, y la tira no cambiaba nunca. Además, cada tick envía antes
+   lo que ya vence, para que el replan del pulso no lo descarte. El primer mensaje de un paso se planifica con ese adelanto antes del paso (el adelanto
+   real puede ser mayor que el mínimo, que es solo un suelo); sale más tarde solo si el paso ya vence o queda a menos del adelanto (sale
+   ya) o si el espaciado desde el envío anterior lo empuja. Los mensajes siguientes del paso salen cada 125 ms, así que caen después del paso solo si el
+   adelanto es menor que el tiempo que necesitan (con 300 ms de adelanto y tres mensajes, los tres salen antes del paso).
 6. El editor **avisa** en las columnas de la rejilla cuyo paso necesita más de un mensaje ("se verá en dos tiempos").
 
 ### 6.6 Luces / Apagar y reposo
@@ -340,7 +349,7 @@ Reglas:
 3. **Encontrarla en la wifi:** discovery UDP, emparejando por ID → IP y versión; luego se conecta con la key.
    - Si no aparece, se explica en inglés que puede estar conectada solo por Bluetooth o en otra red, y cómo volver a
      añadirla en Smart Life en una wifi de 2,4 GHz.
-   - El asistente sigue buscando y avanza solo cuando la encuentra.
+   - El asistente busca durante unos 90 s (tres ventanas de 30 s) y avanza solo cuando la encuentra; si no, falla en el paso de búsqueda, suelta la tira y ofrece reintentar sin repetir el login.
 4. **Detectar segmentos:** "Open Smart Life, go to the paint screen and tap any segment". La app escucha el DP 61:
    - comprueba que el formato es el de §5.3;
    - toma **N del byte de cabecera**.
@@ -426,6 +435,12 @@ Secciones *(mi decisión en la agrupación)*:
 - **Sets:** por momento, secuencias (incluida Generated), paletas, orden e intervalo.
 - **Detection:** medidores en vivo (bombo, bajo grave, agudos/densidad), el momento detectado y 2–3 umbrales ajustables,
   para afinar con pruebas reales *(mi decisión)*.
+
+El editor guarda solo lo que se edita (la biblioteca 400 ms después del último cambio). Cerrar la ventana del editor o
+salir de la app (botón Quit, Cmd+Q) **pide al editor que guarde lo que tenga pendiente y espera su respuesta, como mucho
+2 s**; pasado ese límite, o si no hay ventana de editor, la acción sigue sin más. Rust sostiene el cierre y la salida, no
+la webview. **Dock > Quit, cerrar sesión y apagar** no pueden esperar: macOS termina la app de inmediato (la capa de
+ventanas no permite retener `terminate:`), así que ahí solo se salva lo que ya se guardó al perder el foco.
 
 ### 7.4 Icono de la app
 

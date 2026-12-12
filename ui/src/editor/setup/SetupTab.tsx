@@ -4,7 +4,6 @@ import type { Settings, Status } from "../../api";
 import { Icon } from "../../icons/Icon";
 import type { IconName } from "../../icons";
 import { api } from "../api";
-import { patchSettings } from "../state/settings";
 import { ChangesSlider } from "../detection/ChangesSlider";
 import { Level } from "../detection/DetectionTab";
 import { help } from "../shell/Help";
@@ -119,7 +118,7 @@ export function SetupTab() {
 
   const apply = (patch: Partial<Settings>) => {
     setS({ ...s, ...patch });
-    patchSettings(patch).then(setS, (e) => setErr(String(e)));
+    api.patchSettings(patch).then(setS, (e) => setErr(String(e)));
   };
   const setLead = (n: number) => {
     setTyped(null);

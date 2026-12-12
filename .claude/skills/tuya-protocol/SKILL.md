@@ -53,7 +53,11 @@ White is `S=0, V=1000`.
 - One message per change held up at 2, 4 and 8 changes/s (160 of 162 at 8/s).
 - Two back-to-back messages per change at 2/s lost some and showed intermediate states and wrong order: space messages out.
 - The strip acks in ~100 ms and reports new state in ~400 ms; when the change becomes visible is NOT measured.
+- Whole-strip white / off (2026-12-08): every change applied at 240-500 ms spacing, state reported 270-390 ms after the send; at 125 and 180 ms it reported 4 and 7 of 12 (reports only: the user saw more changes than the strip reported; `MESSAGE_GAP_US` stays 125 ms).
+- The strip task keeps `MESSAGE_GAP` (125 ms) before every write on the app's connection (paints, tail park, identify) through `Spaced`; the scheduler plans show paints with the same value. The engine sends no paints while an identify flash shows; `Core::after` repaints the scene when it ends; a Lights command ends the flash at once.
+- `Scheduler::plan` sends at least `MIN_LEAD_US` (20 ms) before the step even with lead 0: a send at the next half pulse was dropped by that pulse's replan. The engine raises the lead to one MIDI tick and a quarter at the current tempo (the quarter is margin for clock jitter; below 125 BPM that is more than 20 ms), and `on_midi` sends what is already due before a pulse replans. The first message of a step is planned `lead` before it (never less than the floor); it goes out later only when the step is already due or closer than the lead (sent now) or when the gap from the previous send pushes it. Later messages follow at 125 ms intervals, so they land after the step only when the lead is shorter than the time they need (lead 300 ms, three messages: all three go out before the step).
 - ICMP ping takes 1-2 s (wifi power saving); TCP is unaffected.
+- Calm fades: one frame per half beat for up to 2 beats, each through `scene::diff` + `Scheduler::plan`; two-colour Build-up steps at 140 BPM rely on the drop rule
 - M (`reported`) comes from the header byte seen when the user paints in Smart Life (the strip does not announce it).
   N (`segments`, the wired ones, N <= M) is chosen by the user; the controller may report more than are wired
   (e2e: M=10, N=8; Smart Life paints with header 10 and leaves 9-10 dark). `strip.json` holds both

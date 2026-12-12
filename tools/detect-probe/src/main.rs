@@ -16,7 +16,7 @@ mod tracker;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use light_core::clock::PhraseBars;
 use light_core::detect::bands::BandAnalyzer;
-use light_core::detect::moment::{DetectorParams, Moment, PositionRules};
+use light_core::detect::moment::{DetectorParams, Moment};
 use live::{BLOCK, LiveOrder, Transition};
 use std::fmt;
 use std::path::PathBuf;
@@ -24,7 +24,11 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 const USAGE: &str = "usage: detect-probe <audio> [--labels file.json] [--min-beats 4] [--timeline] [--bpm 128] [--realtime]
-       [--features [from-to]] [--downbeat <s>]... [--phrase 4|8|16] [--rules all|none|calm,drop,riser,bars] (default: the app's rules)";
+       [--features [from-to]] [--downbeat <s>]... [--phrase 4|8|16] [--rules all|none|calm,drop,riser,three,bars,soft,flux,hits] (default: the app's rules)
+       [--set key=value]... (approach_calm_beats, approach_bars, approach_rise_db, approach_above_db, calm_kick_db, calm_high_db,
+       riser_db, riser_tol_db, riser_any_three, mid_flux, mid_hits, flux_rise_db, flux_tol_db, flux_level_db, hit_k, hit_gap_ms,
+       hit_bars, hit_ratio, hit_min_per_beat, hit_tol; after --rules)
+       calm_kick_db and calm_high_db are the thresholds the detector uses: the app's panel value minus (sensitivity - 5).";
 const TOLERANCE_S: f64 = 4.0;
 
 #[derive(Debug)]
@@ -66,7 +70,7 @@ struct Args {
     realtime: bool,
     downbeats: Vec<f64>,
     phrase: PhraseBars,
-    rules: PositionRules,
+    params: DetectorParams,
 }
 
 fn parse_args(args: impl Iterator<Item = String>) -> Result<Args, CliError> {
@@ -81,7 +85,7 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Args, CliError> {
         realtime: false,
         downbeats: Vec::new(),
         phrase: PhraseBars::Eight,
-        rules: DetectorParams::default().rules,
+        params: DetectorParams::default(),
     };
     let mut audio = None;
     let mut it = args.peekable();
@@ -124,7 +128,11 @@ fn parse_args(args: impl Iterator<Item = String>) -> Result<Args, CliError> {
             }
             "--rules" => {
                 let v = it.next().ok_or_else(|| bad("--rules"))?;
-                a.rules = live::parse_rules(&v).map_err(CliError::Usage)?;
+                a.params.rules = live::parse_rules(&v).map_err(CliError::Usage)?;
+            }
+            "--set" => {
+                let v = it.next().ok_or_else(|| bad("--set"))?;
+                live::set_param(&mut a.params, &v).map_err(CliError::Usage)?;
             }
             "--features" => {
                 // The range is optional: only a next argument shaped like from-to is one.
@@ -185,10 +193,7 @@ fn run(args: &Args) -> Result<(), CliError> {
     }
     let positions =
         live::positions(&tracked.beats, &args.downbeats, args.phrase).map_err(CliError::Usage)?;
-    let params = DetectorParams {
-        rules: args.rules,
-        ..DetectorParams::default()
-    };
+    let params = args.params;
     let mut live = LiveOrder::new(rate, tracked.beats.clone(), params, positions.clone());
     let mut found: Vec<Transition> = Vec::new();
     if args.realtime {
@@ -213,12 +218,12 @@ fn run(args: &Args) -> Result<(), CliError> {
         100.0 * live.kick_beats as f64 / live.beats_seen as f64
     };
     if args.features {
-        for &(t, pos, ref f, m) in &live.features {
+        for &(t, pos, ref f, m, ref mid) in &live.features {
             if args
                 .features_range
                 .is_none_or(|(a, b)| (a..=b).contains(&t))
             {
-                println!("{}", live::feature_line(t, pos, f, m));
+                println!("{}", live::feature_line(t, pos, f, m, mid));
             }
         }
     }
@@ -346,5 +351,52 @@ mod tests {
         assert_eq!(a.audio, PathBuf::from("3-song.mp3"));
         let a = parse(&["--features", "160-215", "x.mp3"]).unwrap();
         assert_eq!(a.features_range, Some((160.0, 215.0)));
+    }
+
+    #[test]
+    fn set_parses_known_keys_and_rejects_the_rest() {
+        let a = parse(&[
+            "x.mp3",
+            "--set",
+            "approach_bars=6",
+            "--set",
+            "riser_tol_db=1.5",
+            "--set",
+            "riser_any_three=false",
+        ])
+        .unwrap();
+        let p = a.params;
+        assert_eq!(p.approach_bars, 6);
+        assert!((p.riser_tol_db - 1.5).abs() < f32::EPSILON);
+        assert!(!p.rules.riser_any_three);
+        for bad in [
+            "nope=1",
+            "approach_bars=x",
+            "riser_any_three=1",
+            "riser_db",
+            "riser_db=nan",
+            "calm_kick_db=nan",
+            "calm_high_db=nan",
+        ] {
+            assert!(
+                matches!(parse(&["x.mp3", "--set", bad]), Err(CliError::Usage(_))),
+                "{bad}"
+            );
+        }
+        assert!(parse(&["x.mp3", "--set"]).is_err());
+    }
+
+    #[test]
+    fn set_accepts_the_calm_thresholds() {
+        let a = parse(&[
+            "x.mp3",
+            "--set",
+            "calm_kick_db=20",
+            "--set",
+            "calm_high_db=9",
+        ])
+        .unwrap();
+        assert!((a.params.calm_kick_db - 20.0).abs() < f32::EPSILON);
+        assert!((a.params.calm_high_db - 9.0).abs() < f32::EPSILON);
     }
 }

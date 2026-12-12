@@ -3,7 +3,10 @@ pub mod bands;
 pub mod filter;
 pub mod moment;
 pub use bands::BandAnalyzer;
-pub use moment::{BeatFeatures, DetectorParams, Moment, MomentDetector, PositionRules};
+pub use moment::{
+    BeatFeatures, Cause, DetectorParams, LearnedRefs, MidBeat, Moment, MomentDetector,
+    PositionRules, Progress, REF_DB_RANGE,
+};
 
 #[cfg(test)]
 mod tests {

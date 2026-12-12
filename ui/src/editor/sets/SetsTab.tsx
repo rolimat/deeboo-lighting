@@ -11,7 +11,8 @@ import {
   type Order,
   type SeqRef,
 } from "../api";
-import { PATTERNS, type BarActions, type Sel } from "../sequences/SequencesTab";
+import { type BarActions, type Sel } from "../sequences/SequencesTab";
+import { PATTERNS } from "../../wire";
 import type { useLibrary } from "../state/library";
 import { help } from "../shell/Help";
 import { H } from "../help-texts";
@@ -254,7 +255,7 @@ export function SetsTab({
     <div class="-m-6 flex h-[calc(100%+3rem)]">
       <nav
         aria-label="Sets"
-        class="w-52 shrink-0 space-y-1 overflow-y-auto border-r border-border p-3"
+        class="min-h-0 w-52 shrink-0 space-y-1 overflow-y-auto border-r border-border p-3"
       >
         <input
           type="search"

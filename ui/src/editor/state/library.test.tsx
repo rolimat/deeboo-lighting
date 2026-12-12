@@ -1,16 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
 import { render } from "preact";
-import type { Library } from "../api";
-
-vi.mock("../api", () => ({
-  api: { getLibrary: vi.fn(), saveLibrary: vi.fn() },
-}));
-import { api } from "../api";
+import { api, type Library } from "../api";
+import { useFake } from "../../fake/vitest";
+import { answerFlushRequests } from "./flush";
 import { useLibrary } from "./library";
 
 const lib0: Library = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   shape: { pieces: [] },
   palettes: [],
   sequences: [],
@@ -20,6 +17,8 @@ const lib0: Library = {
 };
 const piece = (x: number) => ({ x, y: 0, angle: 0 as const, len: 1 as const });
 
+const f = useFake(api, () => ({ library: lib0 }));
+
 let h: ReturnType<typeof useLibrary>;
 function Probe() {
   h = useLibrary();
@@ -28,20 +27,20 @@ function Probe() {
 const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 
 let roots: HTMLElement[] = [];
+let stopAnswering: () => void;
 beforeEach(async () => {
   vi.useFakeTimers();
-  vi.mocked(api.getLibrary).mockResolvedValue(lib0);
-  vi.mocked(api.saveLibrary).mockImplementation(async (l) => l);
+  stopAnswering = answerFlushRequests();
   const root = document.createElement("div");
   roots.push(root);
   await act(async () => render(<Probe />, root));
   await tick(0);
 });
 afterEach(async () => {
+  stopAnswering();
   await act(async () => roots.forEach((r) => render(null, r)));
   roots = [];
   vi.useRealTimers();
-  vi.resetAllMocks();
 });
 
 const addPiece = (x: number) => () =>
@@ -119,13 +118,9 @@ it("undo_after_a_save_resends_saved_ids_not_temporary_ones", async () => {
     contraste: { h: 0, s: 0, v: 0 },
     suave: { h: 0, s: 0, v: 0 },
   };
-  vi.mocked(api.getLibrary).mockResolvedValue({ ...lib0, palettes: [[1, pal]] });
+  f.fake.state.library = { ...lib0, palettes: [[1, pal]] };
   await act(async () => render(<Probe />, document.createElement("div")));
   await tick(0);
-  vi.mocked(api.saveLibrary).mockImplementation(async (l) => ({
-    ...l,
-    palettes: l.palettes.map(([i, p]) => [i === 1_000_001 ? 2 : i, p]),
-  }));
   await act(async () => h.edit((l) => ({ ...l, palettes: [...l.palettes, [1_000_001, pal]] })));
   await act(async () => h.edit((l) => ({ ...l, shape: { pieces: [piece(1)] } })));
   await tick(400); // saved: the new palette is now id 2
@@ -167,4 +162,102 @@ it("pending_edit_is_saved_on_unmount", async () => {
   await act(async () => addPiece(1)());
   await act(async () => render(null, root));
   expect(api.saveLibrary).toHaveBeenCalledTimes(1);
+});
+
+it("closing_the_window_saves_the_pending_edit", async () => {
+  await act(async () => addPiece(1)());
+  expect(api.saveLibrary).not.toHaveBeenCalled();
+  await act(async () => void (await f.fake.requestClose()));
+  expect(f.fake.calls("save_library")).toHaveLength(1);
+  expect(f.fake.calls("save_library")[0]?.library.shape.pieces).toHaveLength(1);
+});
+
+it("a_quit_from_the_popover_saves_the_edit_pending_in_the_editor", async () => {
+  await act(async () => addPiece(1)());
+  expect(api.saveLibrary).not.toHaveBeenCalled();
+  await act(async () => void (await f.fake.invoke("quit", {})));
+  expect(f.fake.calls("save_library")).toHaveLength(1);
+  expect(f.fake.performed).toEqual(["exit"]);
+});
+
+it("the_quit_is_held_until_the_save_in_flight_lands", async () => {
+  let release: () => void = () => {};
+  f.fake.on("save_library", ({ library }) => new Promise((r) => (release = () => r(library))));
+  await act(async () => addPiece(1)());
+  void f.fake.invoke("quit", {});
+  await tick(0);
+  expect(f.fake.performed).toEqual([]);
+  await act(async () => release());
+  await tick(0);
+  expect(f.fake.performed).toEqual(["exit"]);
+});
+
+it("losing_focus_saves_the_pending_edit", async () => {
+  await act(async () => addPiece(1)());
+  await act(async () => void window.dispatchEvent(new Event("blur")));
+  expect(api.saveLibrary).toHaveBeenCalledTimes(1);
+});
+
+it("blur_with_nothing_pending_or_after_the_save_sends_nothing", async () => {
+  await act(async () => void window.dispatchEvent(new Event("blur")));
+  await act(async () => addPiece(1)());
+  await tick(400);
+  expect(api.saveLibrary).toHaveBeenCalledTimes(1);
+  await act(async () => void window.dispatchEvent(new Event("blur")));
+  await act(async () => void (await f.fake.requestClose()));
+  expect(api.saveLibrary).toHaveBeenCalledTimes(1);
+});
+
+it("a_close_still_resolves_when_the_save_fails", async () => {
+  f.fake.on("save_library", () => Promise.reject("disk full"));
+  await act(async () => addPiece(1)());
+  await act(async () => void (await f.fake.requestClose()));
+  expect(h.save.state).toBe("error");
+});
+
+it("close_and_blur_listeners_are_removed_on_unmount", async () => {
+  await act(async () => roots.forEach((r) => render(null, r)));
+  await act(async () => void window.dispatchEvent(new Event("blur")));
+  await act(async () => void (await f.fake.requestClose()));
+  expect(api.saveLibrary).not.toHaveBeenCalled();
+});
+
+it("a_blur_while_a_save_is_in_flight_sends_no_second_save", async () => {
+  let release: () => void = () => {};
+  f.fake.on("save_library", ({ library }) => new Promise((r) => (release = () => r(library))));
+  await act(async () => addPiece(1)());
+  await act(async () => void window.dispatchEvent(new Event("blur")));
+  await act(async () => void window.dispatchEvent(new Event("blur")));
+  expect(api.saveLibrary).toHaveBeenCalledTimes(1);
+  await act(async () => release());
+});
+
+it("close_waits_for_a_save_already_in_flight", async () => {
+  let release: () => void = () => {};
+  f.fake.on("save_library", ({ library }) => new Promise((r) => (release = () => r(library))));
+  await act(async () => addPiece(1)());
+  await tick(400); // the debounced save starts and is held open
+  let closed = false;
+  void f.fake.requestClose().then(() => (closed = true));
+  await tick(0);
+  expect(closed).toBe(false);
+  await act(async () => release());
+  await tick(0);
+  expect(closed).toBe(true);
+  expect(f.fake.calls("save_library")).toHaveLength(1);
+});
+
+it("a_failed_save_is_retried_by_the_next_flush", async () => {
+  let fail = true;
+  f.fake.on("save_library", ({ library }) =>
+    fail ? Promise.reject("disk full") : Promise.resolve(library),
+  );
+  await act(async () => addPiece(1)());
+  await tick(400);
+  expect(h.save.state).toBe("error");
+  fail = false;
+  await act(async () => void (await f.fake.requestClose()));
+  expect(f.fake.calls("save_library")).toHaveLength(2);
+  expect(f.fake.calls("save_library")[1]?.library.shape.pieces).toHaveLength(1);
+  expect(h.save.state).toBe("saved");
 });

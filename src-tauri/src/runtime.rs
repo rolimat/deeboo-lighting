@@ -1,12 +1,16 @@
 //! The engine thread: one blocking loop over a bounded channel. It wakes for an input or for the
 //! engine's next deadline, never on a timer of its own (spec §6.1, §13).
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
 use std::time::Duration;
 
+use crate::refs_store::{self, RefsFile};
 use light_core::clock::{PhraseBars, Position};
-use light_core::detect::{BandAnalyzer, BeatFeatures, DetectorParams, Moment, MomentDetector};
+use light_core::detect::{
+    BandAnalyzer, BeatFeatures, Cause, DetectorParams, Moment, MomentDetector, Progress,
+};
 use light_core::engine::{Engine, EngineConfig, EngineStatus, UiCommand};
 use light_core::library::Library;
 use light_core::model::{Palette, Sequence};
@@ -47,6 +51,8 @@ pub enum Input {
     StripChanged(StripConfig),
     /// The wizard needs the strip's single LAN connection (`true`) or lets it go (`false`).
     StripPause(bool),
+    /// The audio thread finished an open (or a failure); the answer is fetched with `AudioPort::opened`.
+    AudioOpened,
     Quit,
 }
 
@@ -70,7 +76,12 @@ pub struct AudioInfo {
 
 /// What the engine needs from audio capture; a fake in tests.
 pub trait AudioPort {
-    fn open(&mut self, device: Option<&str>) -> Result<AudioInfo, AudioError>;
+    /// Asks for the device and returns at once; the answer comes with `Input::AudioOpened`.
+    fn open(&mut self, device: Option<&str>);
+    /// The answer to the latest `open`, at most once; `None` if there is none yet or it belongs to
+    /// a request that was closed or replaced.
+    fn opened(&mut self) -> Option<Result<AudioInfo, AudioError>>;
+    /// Returns at once; whatever is open or opening is dropped.
     fn close(&mut self);
     /// Moves what the callback has pushed into `buf`, never past its capacity.
     fn drain(&mut self, buf: &mut Vec<f32>);
@@ -91,6 +102,8 @@ const STALL_BEATS: u8 = 8;
 #[derive(Clone, PartialEq)]
 enum Capture {
     Closed,
+    /// Asked for; the audio thread has not answered yet.
+    Opening,
     Open(String),
     /// Tried while wanted and failed; retried only after it was unwanted or the input changed.
     Failed,
@@ -119,13 +132,24 @@ impl Detect {
     }
 }
 
+/// Saved references are written at most this often while beats come in.
+const REFS_SAVE_US: u64 = 30_000_000;
+
+/// The store's key for an audio input.
+fn key_of(input: Option<&str>) -> String {
+    input.unwrap_or(crate::settings::SYSTEM_DEFAULT).to_string()
+}
+
+/// One beat's features, moment, cause of the last change and evidence progress.
+type Beat = (BeatFeatures, Moment, Option<Cause>, Progress);
+
 /// Runs the beat's audio through the detector: its moment, or `None` without audio.
 fn detect_beat<A: AudioPort>(
     audio: &mut A,
     detect: &mut Option<Detect>,
     buf: &mut Vec<f32>,
     level_db: &mut Option<f32>,
-    features: &mut Option<(BeatFeatures, Moment)>,
+    features: &mut Option<Beat>,
     closed: Option<Position>,
 ) -> Option<Moment> {
     let d = detect.as_mut()?;
@@ -140,13 +164,14 @@ fn detect_beat<A: AudioPort>(
     let partial = std::mem::take(&mut d.fresh);
     let closed = closed.filter(|_| !partial);
     let (moment, f) = d.moment.on_beat(closed);
-    *features = f.map(|f| (f, moment));
+    *features = f.map(|f| (f, moment, d.moment.cause(), d.moment.progress()));
     Some(moment)
 }
 
 /// What the Detection panel draws for one beat; sent only while it is open.
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct DetectorEvent {
     pub kick_db: f32,
     pub sub_db: f32,
@@ -155,6 +180,9 @@ pub struct DetectorEvent {
     pub sub_ref_db: f32,
     pub high_ref_db: f32,
     pub moment: Moment,
+    /// Why the moment last changed (`None` before any change).
+    pub cause: Option<Cause>,
+    pub progress: Progress,
 }
 
 type MeterSink = Box<dyn FnMut(&DetectorEvent)>;
@@ -268,6 +296,7 @@ fn snapshot(engine: &Engine) -> EngineStatus {
     s
 }
 
+#[allow(clippy::struct_excessive_bools)] // independent flags of one state machine
 /// The thread's state; generic over the MIDI input and the status sink so tests can fake both.
 pub struct Core<M: MidiPort, A: AudioPort, E: FnMut(&Status)> {
     engine: Engine,
@@ -310,6 +339,13 @@ pub struct Core<M: MidiPort, A: AudioPort, E: FnMut(&Status)> {
     strip_told: Option<StripStatus>,
     sources_sink: Option<SourcesSink>,
     choice_sink: Option<ChoiceSink>,
+    /// Learned references of every input seen, persisted next to the settings.
+    refs: RefsFile,
+    refs_path: Option<PathBuf>,
+    refs_dirty: bool,
+    refs_saved_us: Option<u64>,
+    #[cfg(test)]
+    refs_writes: u32,
 }
 
 /// Told every new list of MIDI sources (the UI listens).
@@ -380,9 +416,21 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
             strip_told: None,
             sources_sink: None,
             choice_sink: None,
+            refs: RefsFile::default(),
+            refs_path: None,
+            refs_dirty: false,
+            refs_saved_us: None,
+            #[cfg(test)]
+            refs_writes: 0,
         };
         core.replan(now_us);
         core
+    }
+
+    /// Loads the saved references from `path` and keeps them there from now on.
+    pub fn set_refs_store(&mut self, path: PathBuf) {
+        self.refs = refs_store::load(&path);
+        self.refs_path = Some(path);
     }
 
     pub fn set_midi_sinks(&mut self, sources: SourcesSink, choice: ChoiceSink) {
@@ -409,13 +457,7 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
             }
             Some(wanted) if wanted == crate::midi::VIRTUAL_PORT => {}
             Some(wanted) => {
-                let present = list.contains(&wanted);
-                let stale = !self.source_present
-                    || needs_reconnect(Some(&wanted), self.midi.connected_source().as_deref());
-                if present && stale {
-                    self.midi.reconnect(Some(&wanted));
-                }
-                self.source_present = present;
+                self.follow_source(&wanted, list.contains(&wanted));
             }
         }
         self.publisher.touch();
@@ -430,7 +472,8 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
 
     fn flush(&self, cmds: Vec<PaintCommand>) {
         let Some(tx) = &self.strip_tx else { return };
-        if !matches!(self.strip, StripStatus::Connected { .. }) {
+        // A paint would overwrite the identify flash; `after` repaints everything when it ends.
+        if !matches!(self.strip, StripStatus::Connected { .. }) || self.identify_at.is_some() {
             return;
         }
         for cmd in cmds {
@@ -466,7 +509,7 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
                     failed: true,
                     ..AudioStatus::default()
                 },
-                Capture::Closed => AudioStatus::default(),
+                Capture::Closed | Capture::Opening => AudioStatus::default(),
             },
             selection: self.library.as_ref().map_or_else(
                 || Selection::of(&Library::builtin(self.segments)),
@@ -488,6 +531,11 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
     fn swap_detector_for_input(&mut self) {
         let key = self.settings.audio_input.clone();
         if self.detect_key != key {
+            if let Some(d) = &self.detect {
+                self.refs
+                    .put(&key_of(self.detect_key.as_deref()), d.moment.export_refs());
+                self.refs_dirty = true;
+            }
             if let Some(d) = self.detect.take()
                 && self.parked.len() < crate::settings::MAX_INPUTS
             {
@@ -500,6 +548,32 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
             let p = detector_params(&self.settings);
             d.moment
                 .set_thresholds(p.calm_kick_db, p.calm_high_db, p.riser_db);
+        }
+    }
+
+    /// The live detector's references differ from what the store holds (engine thread, once per beat).
+    fn refs_changed(&self) -> bool {
+        self.detect.as_ref().is_some_and(|d| {
+            let stored = self.refs.inputs.get(&key_of(self.detect_key.as_deref()));
+            stored.map(|e| &e.refs) != Some(&d.moment.export_refs())
+        })
+    }
+
+    /// Exports the current detector into the store and writes the file (engine thread only).
+    fn save_refs(&mut self, now_us: u64) {
+        let Some(path) = &self.refs_path else { return };
+        if let Some(d) = &self.detect {
+            self.refs
+                .put(&key_of(self.detect_key.as_deref()), d.moment.export_refs());
+        }
+        self.refs_saved_us = Some(now_us);
+        match refs_store::save(path, &self.refs) {
+            Ok(()) => self.refs_dirty = false,
+            Err(e) => log::warn!("detector references not saved: {e}"),
+        }
+        #[cfg(test)]
+        {
+            self.refs_writes += 1;
         }
     }
 
@@ -523,35 +597,63 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
         }
     }
 
+    /// The audio thread answered: an open that is still wanted becomes the capture; any other
+    /// answer is stale (the audio thread has already dropped its stream).
+    fn audio_opened(&mut self) {
+        let Some(answer) = self.audio.opened() else {
+            return;
+        };
+        if self.capture != Capture::Opening {
+            return;
+        }
+        match answer {
+            Ok(info) => {
+                self.swap_detector_for_input();
+                if self.detect.as_ref().is_none_or(|d| d.rate != info.rate) {
+                    // The old detector's learning moves to the new one through the store.
+                    if let Some(old) = &self.detect {
+                        self.refs.put(
+                            &key_of(self.detect_key.as_deref()),
+                            old.moment.export_refs(),
+                        );
+                        self.refs_dirty = true;
+                    }
+                    let mut d = Detect::new(info.rate, detector_params(&self.settings));
+                    if let Some(e) = self.refs.inputs.get(&key_of(self.detect_key.as_deref())) {
+                        d.moment.import_refs(&e.refs);
+                    }
+                    self.detect = Some(d);
+                }
+                if let Some(d) = self.detect.as_mut() {
+                    d.fresh = true;
+                }
+                self.buf = Vec::with_capacity((info.rate * RING_SECONDS) as usize);
+                self.silent_beats = 0;
+                self.capture = Capture::Open(info.name);
+            }
+            Err(e) => {
+                log::warn!("audio not available: {e}");
+                self.capture = Capture::Failed;
+            }
+        }
+        self.publisher.touch();
+    }
+
     fn sync_capture(&mut self) {
         let s = &self.last;
         if capture_wanted(s.playing, s.auto, s.lights_on) {
             if self.capture != Capture::Closed {
                 return;
             }
-            match self.audio.open(self.settings.audio_input.as_deref()) {
-                Ok(info) => {
-                    self.swap_detector_for_input();
-                    if self.detect.as_ref().is_none_or(|d| d.rate != info.rate) {
-                        self.detect = Some(Detect::new(info.rate, detector_params(&self.settings)));
-                    }
-                    if let Some(d) = self.detect.as_mut() {
-                        d.fresh = true;
-                    }
-                    self.buf = Vec::with_capacity((info.rate * RING_SECONDS) as usize);
-                    self.silent_beats = 0;
-                    self.capture = Capture::Open(info.name);
-                }
-                Err(e) => {
-                    log::warn!("audio not available: {e}");
-                    self.capture = Capture::Failed;
-                }
-            }
+            self.audio.open(self.settings.audio_input.as_deref());
+            self.capture = Capture::Opening;
             self.publisher.touch();
         } else if self.capture != Capture::Closed {
             if matches!(self.capture, Capture::Open(_)) {
                 log::debug!("audio samples lost so far: {}", self.audio.overflow());
-                self.audio.close();
+            }
+            if self.capture != Capture::Failed {
+                self.audio.close(); // also drops an open still in progress
             }
             self.capture = Capture::Closed;
             self.level_db = None;
@@ -584,7 +686,7 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
     }
 
     /// Sends this beat's features to the editor if it is watching and the rate cap allows.
-    fn meter(&mut self, f: &BeatFeatures, moment: Moment, now_us: u64) {
+    fn meter(&mut self, (f, moment, cause, progress): Beat, now_us: u64) {
         if !self.watching
             || self
                 .meter_last_us
@@ -604,6 +706,8 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
             sub_ref_db: f.sub_ref_db,
             high_ref_db: f.high_ref_db,
             moment,
+            cause,
+            progress,
         });
     }
 
@@ -666,12 +770,16 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
                 if let Some(silent) = beat_silent {
                     self.check_capture(silent);
                 }
-                if let Some((f, moment)) = features {
-                    self.meter(&f, moment, now_us);
+                if features.is_some() && self.refs_changed() {
+                    self.refs_dirty = true;
+                }
+                if let Some(beat) = features {
+                    self.meter(beat, now_us);
                 }
             }
             Input::SourcesChanged(list) => self.on_sources(&list),
             Input::Ui(cmd) => {
+                self.lights_end_flash(cmd);
                 // Turning the lights on retries any failure with the saved pairing (never forces the wizard).
                 if let (
                     UiCommand::Lights(true),
@@ -720,20 +828,39 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
                 self.publisher.touch();
             }
             Input::StripChanged(cfg) => self.strip_changed(cfg, now_us),
-            Input::StripPause(pause) => {
-                self.strip_paused = pause;
-                if pause {
-                    self.strip = StripStatus::Connecting;
-                }
-                if let Some(tx) = &self.strip_tx {
-                    let _ = tx.send(StripMsg::Pause(pause));
-                }
-                self.publisher.touch();
+            Input::StripPause(pause) => self.strip_pause(pause),
+            Input::AudioOpened => self.audio_opened(),
+            Input::Quit => {
+                self.save_refs(now_us);
+                return false;
             }
-            Input::Quit => return false,
         }
         self.after(now_us);
         true
+    }
+
+    fn strip_pause(&mut self, pause: bool) {
+        self.strip_paused = pause;
+        if pause {
+            self.strip = StripStatus::Connecting;
+        }
+        if let Some(tx) = &self.strip_tx {
+            let _ = tx.send(StripMsg::Pause(pause));
+        }
+        self.publisher.touch();
+    }
+
+    /// The flash overwrote the scene: forget what was sent so the plan repaints all of it.
+    fn end_identify_flash(&mut self) {
+        self.identify_at = None;
+        self.engine.strip_reconnected();
+    }
+
+    /// Lights go out (or come back) at once, not 1.2 s later when the flash ends.
+    fn lights_end_flash(&mut self, cmd: UiCommand) {
+        if matches!(cmd, UiCommand::Lights(_)) && self.identify_at.is_some() {
+            self.end_identify_flash();
+        }
     }
 
     fn identify(&mut self, segment: u8, now_us: u64) {
@@ -774,19 +901,22 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
     }
 
     /// midir keeps its connection object after the `CoreMIDI` endpoint vanishes, so ask the OS.
-    /// A stopped clock reconnects anyway: a recreated endpoint leaves a connection that is silent.
     fn check_midi_source(&mut self) {
         let Some(wanted) = external(self.settings.midi_source.as_deref()).map(String::from) else {
             return;
         };
-        self.source_present = self.midi.source_available(&wanted);
-        let connected = self.midi.connected_source();
-        if !self.source_present
-            || !self.last.playing
-            || needs_reconnect(Some(&wanted), connected.as_deref())
-        {
-            self.midi.reconnect(Some(&wanted));
+        let present = self.midi.source_available(&wanted);
+        self.follow_source(&wanted, present);
+    }
+
+    /// Connect a source that is present and not connected (or came back); then remember whether it is there.
+    fn follow_source(&mut self, wanted: &str, present: bool) {
+        let stale = !self.source_present
+            || needs_reconnect(Some(wanted), self.midi.connected_source().as_deref());
+        if present && stale {
+            self.midi.reconnect(Some(wanted));
         }
+        self.source_present = present;
     }
 
     fn apply_settings(&mut self, new: Settings, now_us: u64) {
@@ -856,9 +986,7 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
             .identify_at
             .is_some_and(|t| t + IDENTIFY_FLASH_US <= now_us)
         {
-            // The flash overwrote the scene: forget what was sent so the plan repaints all of it.
-            self.identify_at = None;
-            self.engine.strip_reconnected();
+            self.end_identify_flash();
             self.replan(now_us);
         }
         let now = snapshot(&self.engine);
@@ -868,6 +996,13 @@ impl<M: MidiPort, A: AudioPort, E: FnMut(&Status)> Core<M, A, E> {
         }
         self.tell_strip();
         self.sync_capture();
+        if self.refs_dirty
+            && self
+                .refs_saved_us
+                .is_none_or(|t| now_us.saturating_sub(t) >= REFS_SAVE_US)
+        {
+            self.save_refs(now_us);
+        }
         self.update_tray();
         if self.publisher.due(now_us) {
             let status = self.status();
@@ -911,10 +1046,16 @@ fn run<M: MidiPort, A: AudioPort, E: FnMut(&Status)>(
 /// Called from the strip task (inside Tokio): it must never block on the engine's queue.
 fn report_strip(tx: &SyncSender<Input>, s: StripStatus) {
     // A state change is rare and must not be lost: a full queue hands it to a short-lived thread.
-    if let Err(TrySendError::Full(input)) = tx.try_send(Input::StripState(s)) {
+    send_or_hand_off(tx, Input::StripState(s), "strip-report");
+}
+
+/// Queues `input` without blocking the caller; a full queue hands it to a short-lived thread named
+/// `name` that waits for room, so it is never lost.
+pub(crate) fn send_or_hand_off(tx: &SyncSender<Input>, input: Input, name: &str) {
+    if let Err(TrySendError::Full(input)) = tx.try_send(input) {
         let tx = tx.clone();
         let _ = std::thread::Builder::new()
-            .name("strip-report".into())
+            .name(name.into())
             .spawn(move || {
                 let _ = tx.send(input);
             });
@@ -923,6 +1064,8 @@ fn report_strip(tx: &SyncSender<Input>, s: StripStatus) {
 
 pub struct RuntimeHandle {
     pub tx: SyncSender<Input>,
+    /// Signalled once the engine loop has returned (its references are saved).
+    pub done: Receiver<()>,
 }
 
 /// Starts the engine thread (and the strip task when there is a strip).
@@ -933,6 +1076,12 @@ pub fn spawn(
     library: Library,
 ) -> RuntimeHandle {
     let (tx, rx) = sync_channel(QUEUE);
+    let (done_tx, done) = sync_channel(1);
+    let refs_path = app
+        .path()
+        .app_config_dir()
+        .ok()
+        .map(|d| d.join(refs_store::FILE));
     let clock = MonoClock::new();
     let segments = strip.as_ref().map_or(DEFAULT_SEGMENTS, |c| c.segments);
     // The strip task always runs: with no strip file it waits for the wizard's config.
@@ -949,6 +1098,7 @@ pub fn spawn(
     };
     let midi_tx = tx.clone();
     let midi_watch_tx = tx.clone();
+    let audio_tx = tx.clone();
     let visible = app.state::<AppState>().visible_flag();
     let spawned = std::thread::Builder::new()
         .name("engine".into())
@@ -970,10 +1120,13 @@ pub fn spawn(
                 segments,
                 strip_tx,
                 midi,
-                AudioIn::default(),
+                AudioIn::start(audio_tx),
                 emit,
                 clock.now_us(),
             );
+            if let Some(p) = refs_path {
+                core.set_refs_store(p);
+            }
             let strip_app = app.clone();
             core.set_strip_sink(Box::new(move |s| {
                 strip_app.state::<AppState>().set_strip(s.clone());
@@ -992,7 +1145,13 @@ pub fn spawn(
                         log::debug!("midi-sources event not delivered: {e}");
                     }
                 }),
-                Box::new(move |n| choice_app.state::<AppState>().remember_midi_source(n)),
+                // The settings save syncs to disk: off the engine thread, so it cannot delay a beat.
+                Box::new(move |n| {
+                    let (app, name) = (choice_app.clone(), n.to_owned());
+                    let _ = std::thread::Builder::new()
+                        .name("midi-choice".into())
+                        .spawn(move || app.state::<AppState>().remember_midi_source(&name));
+                }),
             );
             crate::midi::watch_sources(&midi_watch_tx);
             core.handle(Input::Library(Box::new(library)), clock.now_us());
@@ -1002,11 +1161,12 @@ pub fn spawn(
                 crate::tray::apply(&tray_app, prev, view);
             }));
             run(&rx, &clock, &mut core, &visible);
+            let _ = done_tx.send(());
         });
     if let Err(e) = spawned {
         log::error!("engine thread not started: {e}");
     }
-    RuntimeHandle { tx }
+    RuntimeHandle { tx, done }
 }
 
 #[cfg(test)]
@@ -1054,24 +1214,41 @@ mod tests {
         closes: Rc<RefCell<u32>>,
         samples: Vec<f32>,
         errored: bool,
+        /// 0 reads as 48 kHz.
+        rate: u32,
+        /// The answer to the latest `open`, until `opened` hands it out.
+        pending: Option<Result<AudioInfo, AudioError>>,
+        /// Like the real port: samples flow only after `opened` returned `Ok`.
+        live: bool,
     }
 
     impl AudioPort for FakeAudio {
-        fn open(&mut self, _device: Option<&str>) -> Result<AudioInfo, AudioError> {
+        fn open(&mut self, _device: Option<&str>) {
             *self.opens.borrow_mut() += 1;
-            if self.fail {
-                return Err(AudioError::NoDevice);
-            }
-            Ok(AudioInfo {
-                rate: 48_000,
-                name: "Fake mic".into(),
-            })
+            self.live = false;
+            self.pending = Some(if self.fail {
+                Err(AudioError::NoDevice)
+            } else {
+                Ok(AudioInfo {
+                    rate: if self.rate == 0 { 48_000 } else { self.rate },
+                    name: "Fake mic".into(),
+                })
+            });
+        }
+        fn opened(&mut self) -> Option<Result<AudioInfo, AudioError>> {
+            let r = self.pending.take();
+            self.live = matches!(r, Some(Ok(_)));
+            r
         }
         fn close(&mut self) {
+            self.pending = None;
+            self.live = false;
             *self.closes.borrow_mut() += 1;
         }
         fn drain(&mut self, buf: &mut Vec<f32>) {
-            buf.append(&mut self.samples);
+            if self.live {
+                buf.append(&mut self.samples);
+            }
         }
         fn overflow(&self) -> u64 {
             0
@@ -1299,6 +1476,82 @@ mod tests {
         assert_eq!(c.deadline(), None);
     }
 
+    /// Ticks every deadline before `until_us` and returns what reached the strip task meanwhile.
+    fn sent_before(
+        c: &mut TestCore,
+        rx: &mut tokio::sync::mpsc::UnboundedReceiver<StripMsg>,
+        until_us: u64,
+    ) -> Vec<PaintCommand> {
+        let mut out = Vec::new();
+        for _ in 0..40 {
+            while let Ok(m) = rx.try_recv() {
+                if let StripMsg::Paint(p) = m {
+                    out.push(p);
+                }
+            }
+            match c.deadline() {
+                Some(d) if d < until_us => c.tick(d),
+                _ => break,
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn paints_wait_while_an_identify_flash_is_showing() {
+        let (mut c, mut rx, _) = core(true);
+        c.handle(Input::StripState(connected()), 1_000);
+        let _ = painted(&mut c, &mut rx);
+        let end = 2_000_000 + IDENTIFY_FLASH_US;
+        c.handle(Input::Identify(3), 2_000_000);
+        assert!(matches!(rx.try_recv(), Ok(StripMsg::Identify(3))));
+        // A repaint the engine asks for mid-flash would overwrite the white segment.
+        c.handle(Input::Ui(UiCommand::Brightness(40)), 2_300_000);
+        let during = sent_before(&mut c, &mut rx, end);
+        assert!(during.is_empty(), "paints during the flash: {during:?}");
+        c.tick(end);
+        let after = painted(&mut c, &mut rx);
+        assert!(!after.is_empty(), "the scene is repainted after the flash");
+    }
+
+    #[test]
+    fn lights_off_during_an_identify_flash_goes_dark_at_once() {
+        let (mut c, mut rx, _) = core(true);
+        c.handle(Input::StripState(connected()), 1_000);
+        let _ = painted(&mut c, &mut rx);
+        let end = 2_000_000 + IDENTIFY_FLASH_US;
+        c.handle(Input::Identify(3), 2_000_000);
+        assert!(matches!(rx.try_recv(), Ok(StripMsg::Identify(3))));
+        c.handle(Input::Ui(UiCommand::Lights(false)), 2_300_000);
+        // No tick: the paint is already on its way, and the flash no longer holds a deadline.
+        let mut now = Vec::new();
+        while let Ok(StripMsg::Paint(p)) = rx.try_recv() {
+            now.push(p);
+        }
+        let all: Vec<u8> = (1..=10).collect();
+        assert!(
+            matches!(now.last(), Some(PaintCommand::Eraser { segments }) if *segments == all),
+            "the strip goes dark at once: {now:?}"
+        );
+        assert_ne!(c.deadline(), Some(end), "the flash is over");
+    }
+
+    #[test]
+    fn lights_on_during_an_identify_flash_repaints_the_scene_at_once() {
+        let (mut c, mut rx, _) = core(true);
+        c.handle(Input::StripState(connected()), 1_000);
+        c.handle(Input::Ui(UiCommand::Lights(false)), 1_500_000);
+        let _ = painted(&mut c, &mut rx);
+        c.handle(Input::Identify(3), 2_000_000);
+        assert!(matches!(rx.try_recv(), Ok(StripMsg::Identify(3))));
+        c.handle(Input::Ui(UiCommand::Lights(true)), 2_300_000);
+        assert!(
+            matches!(rx.try_recv(), Ok(StripMsg::Paint(_))),
+            "the scene is painted at once"
+        );
+        assert_ne!(c.deadline(), Some(2_000_000 + IDENTIFY_FLASH_US));
+    }
+
     #[test]
     fn preview_palette_restores_show() {
         use light_core::model::{Palette, Role, Sequence, Step, StepLen};
@@ -1319,6 +1572,7 @@ mod tests {
         };
         let seq = Sequence {
             name: "S".into(),
+            fade: true,
             moment: Moment::Rhythm,
             steps: vec![Step {
                 len: StepLen::One,
@@ -1498,6 +1752,19 @@ mod tests {
     }
 
     #[test]
+    fn showing_a_window_while_stopped_leaves_a_live_source_alone() {
+        let (mut c, _rx, _) = core(false);
+        let calls = Rc::clone(&c.midi.reconnects);
+        c.midi.ports.borrow_mut().push(SOURCE.into());
+        c.handle(Input::PopoverShown, 0);
+        for at in 1..=3 {
+            c.handle(Input::PopoverShown, at);
+        }
+        assert_eq!(calls.borrow().len(), 1);
+        assert!(c.status().midi.ok);
+    }
+
+    #[test]
     fn lost_source_turns_red_and_reconnects_when_back() {
         let (mut c, _rx, _) = core(false);
         let calls = Rc::clone(&c.midi.reconnects);
@@ -1510,11 +1777,15 @@ mod tests {
         assert_eq!(c.midi.connected_source().as_deref(), Some(SOURCE));
         c.handle(Input::PopoverShown, 1);
         assert!(!c.status().midi.ok, "dot red while the source is gone");
-        // It comes back: the next show connects again (stopped clock reconnects anyway).
+        // It comes back: the next show connects again.
         ports.borrow_mut().push(SOURCE.into());
         c.handle(Input::PopoverShown, 2);
         assert!(c.status().midi.ok);
-        assert_eq!(calls.borrow().len(), 3);
+        assert_eq!(
+            calls.borrow().len(),
+            2,
+            "no reconnect while the source is gone"
+        );
     }
 
     fn sources(names: &[&str]) -> Input {
@@ -1550,6 +1821,19 @@ mod tests {
     }
 
     #[test]
+    fn a_source_reported_gone_then_back_is_reconnected() {
+        // What the watcher sends for an endpoint recreated under the same name: the port list
+        // never changes and the old connection object still claims the source.
+        let (mut c, _rx, _) = core(false);
+        let calls = Rc::clone(&c.midi.reconnects);
+        c.midi.ports.borrow_mut().push(SOURCE.into());
+        c.handle(sources(&[SOURCE]), 0);
+        c.handle(sources(&[]), 1);
+        c.handle(sources(&[SOURCE]), 2);
+        assert_eq!(calls.borrow().len(), 2, "exactly one more reconnect");
+    }
+
+    #[test]
     fn no_duplicate_connection_on_repeated_notifications() {
         let (mut c, _rx, _) = core(false);
         let calls = Rc::clone(&c.midi.reconnects);
@@ -1579,6 +1863,29 @@ mod tests {
         assert_eq!(c.settings.midi_source.as_deref(), Some("Mixer"));
         assert!(c.status().midi.ok);
         assert_eq!(listed.borrow().len(), 2, "every change reaches the UI");
+    }
+
+    #[test]
+    fn a_settings_save_queued_before_the_auto_pick_ends_on_the_picked_source() {
+        let (mut c, _rx, _) = core(false);
+        c.settings.midi_source = None;
+        c.midi.ports.borrow_mut().push("Mixer".into());
+        let calls = Rc::clone(&c.midi.reconnects);
+        c.handle(sources(&["Mixer"]), 0);
+        let stale = Settings {
+            midi_source: None,
+            ..c.settings.clone()
+        };
+        c.handle(Input::Settings(stale.clone()), 1);
+        c.handle(
+            Input::Settings(Settings {
+                midi_source: Some("Mixer".into()),
+                ..stale
+            }),
+            2,
+        );
+        assert_eq!(c.settings.midi_source.as_deref(), Some("Mixer"));
+        assert_eq!(calls.borrow().last(), Some(&Some("Mixer".to_string())));
     }
 
     #[test]
@@ -1674,12 +1981,76 @@ mod tests {
         assert!(!c.handle(Input::Quit, 0));
     }
 
-    fn start(c: &mut TestCore) {
+    /// Start and two beats of ticks, without the audio thread's answer.
+    fn start_ticks(c: &mut TestCore) {
         let midi = |at_us, status| Input::Midi(MidiEvent { at_us, status });
         c.handle(midi(0, 0xFA), 0);
         for i in 1..=48u64 {
             c.handle(midi(i * 20_000, 0xF8), i * 20_000);
         }
+    }
+
+    /// `start_ticks`, then the audio thread's answer arrives.
+    fn start(c: &mut TestCore) {
+        start_ticks(c);
+        c.handle(Input::AudioOpened, 48 * 20_000);
+    }
+
+    #[test]
+    fn ticks_and_paints_continue_while_the_capture_opens() {
+        let (mut c, mut rx, _) = core(true);
+        c.handle(Input::StripState(connected()), 0);
+        let opens = Rc::clone(&c.audio.opens);
+        start_ticks(&mut c);
+        assert_eq!(*opens.borrow(), 1, "one request, however many inputs");
+        let mut painted = false;
+        while let Ok(m) = rx.try_recv() {
+            painted |= matches!(m, StripMsg::Paint(..));
+        }
+        assert!(painted, "the strip is painted while the open is pending");
+        assert!(c.status().playing);
+        assert!(!c.status().audio.ok, "opening reads as closed");
+        c.handle(Input::AudioOpened, 1_000_000);
+        assert_eq!(c.status().audio.device.as_deref(), Some("Fake mic"));
+    }
+
+    #[test]
+    fn an_open_that_finishes_after_stop_is_ignored() {
+        let (mut c, _rx, _) = core(false);
+        let closes = Rc::clone(&c.audio.closes);
+        start_ticks(&mut c);
+        c.handle(
+            Input::Midi(MidiEvent {
+                at_us: 2_000_000,
+                status: 0xFC,
+            }),
+            2_000_000,
+        );
+        // A port that still hands an answer out must not make a capture of it.
+        c.audio.pending = Some(Ok(AudioInfo {
+            rate: 48_000,
+            name: "Late mic".into(),
+        }));
+        c.handle(Input::AudioOpened, 2_010_000);
+        let a = c.status().audio;
+        assert!(!a.ok && !a.failed, "{a:?}");
+        assert!(*closes.borrow() >= 1);
+        assert!(c.detect.is_none(), "the stale answer built nothing");
+    }
+
+    #[test]
+    fn an_open_failure_arriving_later_reports_no_audio() {
+        let (mut c, _rx, _) = core(false);
+        c.audio.fail = true;
+        let opens = Rc::clone(&c.audio.opens);
+        start_ticks(&mut c);
+        assert!(!c.status().audio.failed, "not known yet");
+        c.handle(Input::AudioOpened, 1_000_000);
+        let a = c.status().audio;
+        assert!(!a.ok && a.failed, "{a:?}");
+        beats(&mut c, 49, 3);
+        assert_eq!(*opens.borrow(), 1, "no retry while playing");
+        assert!(c.status().playing);
     }
 
     #[test]
@@ -1839,6 +2210,30 @@ mod tests {
     }
 
     #[test]
+    fn a_detector_event_carries_cause_and_progress_in_camel_case() {
+        let e = DetectorEvent {
+            kick_db: -20.0,
+            sub_db: -20.0,
+            high_db: -20.0,
+            kick_ref_db: -20.0,
+            sub_ref_db: -20.0,
+            high_ref_db: -20.0,
+            moment: Moment::Calm,
+            cause: Some(Cause::HatsDrop),
+            progress: Progress {
+                riser_bars: 2,
+                ..Progress::default()
+            },
+        };
+        let v = serde_json::to_value(&e).unwrap();
+        assert_eq!(v["cause"], "hatsDrop");
+        assert_eq!(v["progress"]["riserBars"], 2);
+        assert!(v["progress"]["highBarDb"].is_null());
+        let none = DetectorEvent { cause: None, ..e };
+        assert!(serde_json::to_value(&none).unwrap()["cause"].is_null());
+    }
+
+    #[test]
     fn meters_are_capped_at_15_hz() {
         let (mut c, seen) = meter_core();
         c.handle(Input::DetectionWatch(true), 1_000_000);
@@ -1862,6 +2257,113 @@ mod tests {
         assert!(c.detect.is_some());
     }
 
+    fn refs_core(path: &std::path::Path, input: Option<&str>) -> TestCore {
+        let (mut c, _rx, _) = core(false);
+        c.settings.audio_input = input.map(String::from);
+        c.set_refs_store(path.to_path_buf());
+        start(&mut c);
+        c
+    }
+
+    fn key(input: Option<&str>) -> String {
+        input.unwrap_or(crate::settings::SYSTEM_DEFAULT).to_string()
+    }
+
+    #[test]
+    fn refs_are_saved_at_most_every_30_s() {
+        let d = tempfile::tempdir().unwrap();
+        let mut c = refs_core(&d.path().join(refs_store::FILE), None);
+        run_ticks(&mut c, 49..3_500, 20_000);
+        assert!(c.refs_writes >= 1, "saved at all");
+        assert!(c.refs_writes <= 3, "70 s: {} writes", c.refs_writes);
+    }
+
+    #[test]
+    fn frozen_references_stop_being_written() {
+        let d = tempfile::tempdir().unwrap();
+        let mut c = refs_core(&d.path().join(refs_store::FILE), None);
+        run_ticks(&mut c, 49..1_600, 20_000);
+        // The rings fill with one exact value (digital silence) and stop changing.
+        let silent = |c: &mut TestCore, ticks: std::ops::Range<u64>| {
+            for i in ticks {
+                c.audio.samples = vec![0.0; 4_800];
+                let at = i * 20_000;
+                c.handle(
+                    Input::Midi(MidiEvent {
+                        at_us: at,
+                        status: 0xF8,
+                    }),
+                    at,
+                );
+            }
+        };
+        silent(&mut c, 1_600..5_000);
+        let before = c.refs_writes;
+        assert!(before >= 2, "saved while learning: {before}");
+        silent(&mut c, 5_000..8_600);
+        assert_eq!(c.refs_writes, before, "unchanged references were rewritten");
+    }
+
+    #[test]
+    fn a_new_sample_rate_keeps_the_learned_references() {
+        let d = tempfile::tempdir().unwrap();
+        let mut c = refs_core(&d.path().join(refs_store::FILE), None);
+        run_ticks(&mut c, 49..400, 20_000);
+        let want = c.detect.as_ref().unwrap().moment.export_refs();
+        assert!(want.kick.len() > 8);
+        c.handle(
+            Input::Midi(MidiEvent {
+                at_us: 8_000_000,
+                status: 0xFC,
+            }),
+            8_000_000,
+        );
+        c.audio.rate = 44_100;
+        start(&mut c);
+        let d = c.detect.as_ref().unwrap();
+        assert_eq!(d.rate, 44_100);
+        // The restart's own beats come after what was learned before.
+        assert_eq!(d.moment.export_refs().kick[..want.kick.len()], want.kick);
+    }
+
+    #[test]
+    fn quit_writes_refs() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join(refs_store::FILE);
+        let mut c = refs_core(&p, None);
+        run_ticks(&mut c, 49..121, 20_000);
+        let want = c.detect.as_ref().unwrap().moment.export_refs();
+        assert_ne!(want.kick, Vec::<f32>::new());
+        assert!(!c.handle(Input::Quit, 3_000_000));
+        assert_eq!(refs_store::load(&p).inputs[&key(None)].refs, want);
+    }
+
+    #[test]
+    fn restart_restores_refs_warm() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join(refs_store::FILE);
+        let mut a = refs_core(&p, Some("Mic A"));
+        run_ticks(&mut a, 49..121, 20_000);
+        let want = a.detect.as_ref().unwrap().moment.export_refs();
+        a.handle(Input::Quit, 3_000_000);
+        let b = refs_core(&p, Some("Mic A"));
+        assert_eq!(b.detect.as_ref().unwrap().moment.export_refs(), want);
+    }
+
+    #[test]
+    fn new_input_starts_without_refs() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join(refs_store::FILE);
+        let mut a = refs_core(&p, Some("Mic A"));
+        run_ticks(&mut a, 49..121, 20_000);
+        a.handle(Input::Quit, 3_000_000);
+        let b = refs_core(&p, Some("Mic B"));
+        assert_eq!(
+            b.detect.as_ref().unwrap().moment.export_refs().kick,
+            Vec::<f32>::new()
+        );
+    }
+
     fn switch_input(c: &mut TestCore, input: Option<&str>, at: u64) {
         let mut new = Settings {
             audio_input: input.map(String::from),
@@ -1877,6 +2379,7 @@ mod tests {
             }),
             at + 20_000,
         );
+        c.handle(Input::AudioOpened, at + 20_000);
     }
 
     #[test]
@@ -1927,7 +2430,10 @@ mod tests {
     /// Feeds half-second beats of an 80 Hz tone, one amplitude each; the last gets `last`.
     #[allow(clippy::cast_precision_loss)] // sample index below 2^24
     fn tone_beats(d: &mut Option<Detect>, amps: &[f32], last: Option<Position>) -> Moment {
-        let mut audio = FakeAudio::default();
+        let mut audio = FakeAudio {
+            live: true,
+            ..FakeAudio::default()
+        };
         let (mut buf, mut db, mut f) = (Vec::new(), None, None);
         let mut out = Moment::Rhythm;
         for (i, a) in amps.iter().enumerate() {
@@ -1979,14 +2485,15 @@ mod tests {
         c.set_meters(Box::new(move |e| s.borrow_mut().push(e.clone())));
         c.handle(Input::DetectionWatch(true), 0);
         tone_midi(&mut c, 0, 0xFA, 0.5);
-        for i in 1..=24 * 12u64 {
+        tone_midi(&mut c, 20_000, 0xF8, 0.5);
+        c.handle(Input::AudioOpened, 20_000);
+        for i in 2..=24 * 12u64 {
             tone_midi(&mut c, i * 20_000, 0xF8, 0.5);
         }
         tone_midi(&mut c, 6_000_000, 0xFC, 0.5);
         tone_midi(&mut c, 6_100_000, 0xFA, 0.5);
         seen.borrow_mut().clear();
         // The first tick opens capture: no audio yet, as in the app.
-        c.audio.samples.clear();
         c.handle(
             Input::Midi(MidiEvent {
                 at_us: 6_120_000,
@@ -1994,6 +2501,7 @@ mod tests {
             }),
             6_120_000,
         );
+        c.handle(Input::AudioOpened, 6_120_000);
         for i in 2..=25u64 {
             tone_midi(&mut c, 6_100_000 + i * 20_000, 0xF8, 0.0005);
         }

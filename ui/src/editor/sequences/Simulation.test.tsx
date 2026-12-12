@@ -4,15 +4,13 @@ import { render } from "preact";
 import type { Palette, Piece, Sequence } from "../api";
 import { Simulation } from "./Simulation";
 import { roleColour } from "./RolePicker";
-import type { Status } from "../../api";
-
-vi.mock("../api", () => ({
-  api: {
-    getFullStatus: vi.fn(async () => ({ playing: false })),
-    onStatus: vi.fn(async () => () => {}),
-  },
-}));
 import { api } from "../api";
+import { defaultStatus } from "../../fake/defaults";
+import { useFake } from "../../fake/vitest";
+
+const h = useFake(api);
+const clock = (s: { bpm: number; beatInBar: number; barInPhrase: number; phraseBars: number }) =>
+  act(() => h.fake.emit("status", { ...defaultStatus(), playing: true, ...s }));
 
 const hsv = (h: number) => ({ h, s: 1000, v: 1000 });
 const pal = (h: number): Palette => ({
@@ -25,6 +23,7 @@ const pieces: Piece[] = [0, 1].map((i) => ({ x: i * 2, y: 0, angle: 0, len: 1 })
 const seq: Sequence = {
   name: "S",
   moment: "rhythm",
+  fade: true,
   steps: [
     { len: "one", roles: ["principal", "off"] },
     { len: "one", roles: ["off", "principal"] },
@@ -130,11 +129,6 @@ it("has_no_bpm_control", async () => {
 });
 
 it("follows_the_clock_when_it_plays_else_120", async () => {
-  let push: (s: Partial<Status>) => void = () => {};
-  vi.mocked(api.onStatus).mockImplementation(async (cb) => {
-    push = (s) => cb(s as Status);
-    return () => {};
-  });
   await mount();
   await play();
   const t0 = performance.now();
@@ -146,7 +140,7 @@ it("follows_the_clock_when_it_plays_else_120", async () => {
     });
   await tick(0);
   // The clock says: bar 1, beat 2 (half-beat 2) at 60 BPM. Steps are 2 half-beats: step 1 shows.
-  await act(() => push({ playing: true, bpm: 60, beatInBar: 2, barInPhrase: 1, phraseBars: 8 }));
+  await clock({ bpm: 60, beatInBar: 2, barInPhrase: 1, phraseBars: 8 });
   await tick(10);
   expect(fills()[1]).toBe(roleColour("principal", pal(0)));
   // 60 BPM: half a second per half-beat, so 1.2 s later we are at half-beat 4 -> step 0 again.
@@ -155,11 +149,6 @@ it("follows_the_clock_when_it_plays_else_120", async () => {
 });
 
 it("a_16_bar_sequence_reaches_bars_9_to_16_while_the_clock_wraps_at_the_phrase", async () => {
-  let push: (s: Partial<Status>) => void = () => {};
-  vi.mocked(api.onStatus).mockImplementation(async (cb) => {
-    push = (s) => cb(s as Status);
-    return () => {};
-  });
   const bar = (second: boolean) => ({
     len: "four" as const,
     roles: second ? (["off", "principal"] as const) : (["principal", "off"] as const),
@@ -167,6 +156,7 @@ it("a_16_bar_sequence_reaches_bars_9_to_16_while_the_clock_wraps_at_the_phrase",
   const long: Sequence = {
     name: "L",
     moment: "rhythm",
+    fade: true,
     steps: [...Array(8).fill(bar(false)), ...Array(8).fill(bar(true))],
   };
   await mount(pal(0), long);
@@ -178,12 +168,46 @@ it("a_16_bar_sequence_reaches_bars_9_to_16_while_the_clock_wraps_at_the_phrase",
       frames.clear();
       cbs.forEach((cb) => cb(t0 + ms));
     });
-  const clock = { playing: true, bpm: 120, beatInBar: 1, barInPhrase: 1, phraseBars: 8 };
-  await act(() => push(clock));
+  const phrase = { bpm: 120, beatInBar: 1, barInPhrase: 1, phraseBars: 8 };
+  await clock(phrase);
   await tick(0);
   expect(fills()[0]).toBe(roleColour("principal", pal(0)));
   // 8 bars later (16 s at 120 BPM) the clock is at bar 1 of the phrase again: this is bar 9.
-  await act(() => push(clock));
+  await clock(phrase);
   await tick(16_020);
   expect(fills()[1]).toBe(roleColour("principal", pal(0)));
+});
+
+it("draws_a_fade_with_color_mix", async () => {
+  const calm = (fade: boolean): Sequence => ({
+    name: "C",
+    moment: "calm",
+    fade,
+    steps: [
+      { len: "four", roles: ["principal", "principal"] },
+      { len: "four", roles: ["suave", "suave"] },
+    ],
+  });
+  const run = async (s: Sequence) => {
+    await mount(pal(0), s);
+    await play();
+    const t0 = performance.now();
+    await act(() => {
+      const cbs = [...frames.values()];
+      frames.clear();
+      cbs.forEach((cb) => cb(t0));
+    });
+    await act(() => {
+      const cbs = [...frames.values()];
+      frames.clear();
+      cbs.forEach((cb) => cb(t0 + 2300)); // 120 BPM: 250 ms per half-beat, so half-beat 9
+    });
+  };
+  await run(calm(true));
+  expect(fills()[0]).toMatch(/^color-mix\(in srgb,/);
+  expect(fills()[0]).toContain("50%");
+  await act(async () => render(null, root));
+  frames.clear();
+  await run(calm(false));
+  expect(fills()[0]).toBe(roleColour("suave", pal(0)));
 });

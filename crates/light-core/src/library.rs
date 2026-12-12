@@ -1,12 +1,12 @@
 //! The user library: shape, palettes, sequences and sets, with strict validation (plan 5).
 use crate::builtin::{self, test_palette};
 use crate::detect::Moment;
-use crate::model::{Palette, Sequence};
+use crate::model::{Palette, Sequence, Step, StepLen};
 use crate::paint::Hsv;
 use crate::patterns::Pattern;
 use std::fmt;
 
-pub const SCHEMA_VERSION: u16 = 2;
+pub const SCHEMA_VERSION: u16 = 3;
 pub const MAX_PALETTES: usize = 32;
 pub const MAX_SEQUENCES: usize = 64;
 pub const MAX_SETS: usize = 16;
@@ -25,10 +25,13 @@ pub const GRID: f32 = 64.0;
     feature = "serde",
     serde(rename_all = "camelCase", deny_unknown_fields)
 )]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Piece {
     pub x: f32,
     pub y: f32,
+    /// Degrees, a multiple of 15 below 360.
     pub angle: u16,
+    /// Length, 1 to 4.
     pub len: u8,
 }
 
@@ -38,6 +41,7 @@ pub struct Piece {
     feature = "serde",
     serde(rename_all = "camelCase", deny_unknown_fields)
 )]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Shape {
     pub pieces: Vec<Piece>,
 }
@@ -62,6 +66,7 @@ impl Shape {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Order {
     InOrder,
     Random,
@@ -71,6 +76,7 @@ pub enum Order {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Interval {
     Bars(u16),
     /// Calm only: advances once each time the moment is entered.
@@ -78,8 +84,9 @@ pub enum Interval {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum SeqRef {
     Id(u32),
     /// Any pattern of the moment, freshly generated.
@@ -88,9 +95,35 @@ pub enum SeqRef {
     Pattern(Pattern),
 }
 
+/// An unknown pattern name (a file from another version) reads as `Generated`: loading never fails.
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for SeqRef {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::{IntoDeserializer, value::Error};
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        enum Raw {
+            Id(u32),
+            Generated,
+            Pattern(String),
+        }
+        Ok(match Raw::deserialize(d)? {
+            Raw::Id(id) => SeqRef::Id(id),
+            Raw::Generated => SeqRef::Generated,
+            Raw::Pattern(name) => {
+                let known = <Pattern as serde::Deserialize>::deserialize(
+                    IntoDeserializer::<Error>::into_deserializer(name.as_str()),
+                );
+                known.map_or(SeqRef::Generated, SeqRef::Pattern)
+            }
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum PaletteChange {
     AtDrop,
     Bars(u16),
@@ -102,6 +135,7 @@ pub enum PaletteChange {
     feature = "serde",
     serde(rename_all = "camelCase", deny_unknown_fields)
 )]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MomentSet {
     pub sequences: Vec<SeqRef>,
     pub order: Order,
@@ -114,6 +148,8 @@ pub struct MomentSet {
     feature = "serde",
     serde(rename_all = "camelCase", deny_unknown_fields)
 )]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "LibrarySet"))]
 pub struct Set {
     pub id: u32,
     pub name: String,
@@ -131,10 +167,13 @@ pub struct Set {
     feature = "serde",
     serde(rename_all = "camelCase", deny_unknown_fields)
 )]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Library {
     pub schema_version: u16,
     pub shape: Shape,
+    /// `(id, palette)`. An id the backend does not know is a client-side handle; Rust assigns the real id on save.
     pub palettes: Vec<(u32, Palette)>,
+    /// `(id, sequence)`. An id the backend does not know is a client-side handle; Rust assigns the real id on save.
     pub sequences: Vec<(u32, Sequence)>,
     pub sets: Vec<Set>,
     pub active_set: u32,
@@ -204,8 +243,8 @@ fn unique_ids<'a>(field: &str, ids: impl Iterator<Item = &'a u32>) -> Result<(),
 
 impl Library {
     /// Removes references to another moment's sequence (a track left empty falls back to
-    /// `Generated`): old files may hold them and `validate` rejects them. Returns whether
-    /// anything changed.
+    /// `Generated`): old files may hold them and `validate` rejects them. Repeats of any
+    /// reference are kept. Returns whether anything changed.
     pub fn drop_foreign_refs(&mut self) -> bool {
         let mut changed = false;
         let seqs = &self.sequences;
@@ -229,20 +268,19 @@ impl Library {
         changed
     }
 
-    /// First-run library (spec §6.3): the 8 built-in palettes, the 10 built-in sequences for a row of
-    /// `segments`, and the active set "Auto". A stored library always has palettes and sequences, so
-    /// built-ins are never merged into one; `library_store::load` only uses this when none is usable.
+    /// First-run library (spec §6.3): the 9 built-in palettes, no sequences (the 33 patterns are
+    /// always available) and the active set "Auto". `library_store::load` only uses this when no
+    /// stored library is usable.
     #[must_use]
     pub fn builtin(segments: u8) -> Self {
         let shape = Shape::row(segments);
-        let seqs = builtin::sequences(segments, &crate::groups::groups(&shape));
         let palettes: Vec<(u32, Palette)> = (1..).zip(builtin::palettes()).collect();
         let ids: Vec<u32> = palettes.iter().map(|(i, _)| *i).collect();
         Library {
             schema_version: SCHEMA_VERSION,
             shape,
             palettes,
-            sequences: (1..).zip(seqs).collect(),
+            sequences: Vec::new(),
             sets: vec![builtin::auto_set(1, &ids)],
             active_set: 1,
             active_palette: None,
@@ -414,5 +452,42 @@ impl Library {
             return err("active_palette", "references an unknown palette");
         }
         Ok(())
+    }
+}
+
+/// Appends steps repeating from the first until the sequence fills whole bars, then cuts it to
+/// 16 bars; the step that crosses the limit is shortened (largest lengths first) to fit exactly.
+pub fn pad_to_bars(seq: &mut Sequence) {
+    const MAX: u32 = MAX_BARS as u32 * BAR_HALF_BEATS;
+    let hb = |s: &Step| u32::from(s.len.half_beats());
+    let n = seq.steps.len();
+    let mut total: u32 = seq.steps.iter().map(hb).sum();
+    let mut i = 0;
+    while n > 0 && !total.is_multiple_of(BAR_HALF_BEATS) && total < MAX {
+        seq.steps.push(seq.steps[i % n].clone());
+        total += hb(&seq.steps[n + i]);
+        i += 1;
+    }
+    if total <= MAX {
+        return;
+    }
+    let mut kept = 0;
+    let mut sum = 0;
+    while sum + hb(&seq.steps[kept]) <= MAX {
+        sum += hb(&seq.steps[kept]);
+        kept += 1;
+    }
+    let cross = seq.steps[kept].clone();
+    seq.steps.truncate(kept);
+    while sum < MAX {
+        let len = [StepLen::Four, StepLen::Two, StepLen::One, StepLen::Half]
+            .into_iter()
+            .find(|l| sum + u32::from(l.half_beats()) <= MAX)
+            .unwrap_or(StepLen::Half);
+        sum += u32::from(len.half_beats());
+        seq.steps.push(Step {
+            len,
+            ..cross.clone()
+        });
     }
 }

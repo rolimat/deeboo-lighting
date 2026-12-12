@@ -1,11 +1,11 @@
-import type { Step } from "../api";
+import type { Role, Step, StepLen } from "../api";
 
 /** One column per half-beat, one role per segment: `cols[halfBeat][segment]`. */
-export type Cols = string[][];
+export type Cols = Role[][];
 
 export const BAR = 8; // half-beats
 export const MAX_BARS = 16;
-const LENS: [string, number][] = [
+const LENS: [StepLen, number][] = [
   ["four", 8],
   ["two", 4],
   ["one", 2],
@@ -17,16 +17,16 @@ export function toCells(steps: Step[]): Cols {
   return steps.flatMap((s) => Array.from({ length: HALF_BEATS[s.len] ?? 1 }, () => s.roles));
 }
 
-const same = (a: string[], b: string[]) => a.length === b.length && a.every((r, i) => r === b[i]);
+const same = (a: Role[], b: Role[]) => a.length === b.length && a.every((r, i) => r === b[i]);
 
 /** Merges equal consecutive columns into the longest steps that do not cross a bar line. */
 export function fromCells(cols: Cols): Step[] {
   const steps: Step[] = [];
   for (let i = 0; i < cols.length;) {
-    const col = cols[i] as string[];
+    const col = cols[i] as Role[];
     let run = 1;
-    while (i + run < cols.length && same(cols[i + run] as string[], col)) run++;
-    const [len, n] = LENS.find(([, n]) => n <= run && (i % BAR) + n <= BAR) as [string, number];
+    while (i + run < cols.length && same(cols[i + run] as Role[], col)) run++;
+    const [len, n] = LENS.find(([, n]) => n <= run && (i % BAR) + n <= BAR) as [StepLen, number];
     steps.push({ len, roles: [...col] });
     i += n;
   }

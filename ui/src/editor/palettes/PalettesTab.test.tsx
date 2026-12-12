@@ -3,24 +3,15 @@ import { act } from "preact/test-utils";
 import { render } from "preact";
 import type { Library } from "../api";
 
-vi.mock("../api", () => ({
-  api: {
-    getLibrary: vi.fn(),
-    saveLibrary: vi.fn(),
-    previewPalette: vi.fn(),
-    getFullStatus: vi.fn(async () => ({ bpm: null, playing: false })),
-    onStatus: vi.fn(async () => () => {}),
-  },
-}));
 import { api } from "../api";
+import { useFake } from "../../fake/vitest";
 import { useLibrary } from "../state/library";
-import { renumbering } from "../state/renumber-mock";
 import { PalettesTab } from "./PalettesTab";
 import type { BarActions } from "../sequences/SequencesTab";
 
 const hsv = (h: number, s = 1000, v = 1000) => ({ h, s, v });
 const lib = (): Library => ({
-  schemaVersion: 2,
+  schemaVersion: 3,
   shape: { pieces: Array.from({ length: 3 }, (_, i) => ({ x: i * 2, y: 0, angle: 0, len: 1 })) },
   palettes: [
     [1, { name: "Neon", principal: hsv(300), contraste: hsv(180), suave: hsv(260, 600, 700) }],
@@ -33,6 +24,7 @@ const lib = (): Library => ({
       {
         name: "Pulse",
         moment: "rhythm",
+        fade: true,
         steps: [{ len: "one", roles: ["principal", "contraste", "suave"] }],
       },
     ],
@@ -52,6 +44,8 @@ const lib = (): Library => ({
   activeSet: 1,
   activePalette: null,
 });
+
+useFake(api, () => ({ library: lib() }));
 
 let root: HTMLElement;
 let store: ReturnType<typeof useLibrary>;
@@ -128,14 +122,10 @@ beforeEach(() => {
   root = document.createElement("div");
   document.body.append(root);
   actions = null;
-  vi.mocked(api.getLibrary).mockResolvedValue(lib());
-  vi.mocked(api.saveLibrary).mockImplementation(async (l) => l);
-  vi.mocked(api.previewPalette).mockResolvedValue(undefined);
 });
 afterEach(async () => {
   await act(async () => render(null, root));
   root.remove();
-  vi.clearAllMocks();
 });
 
 it("wheel_maps_hue_and_saturation", async () => {
@@ -257,8 +247,18 @@ it("browser_lists_palettes_with_three_swatches_and_new_palette", async () => {
   expect(root.textContent).toContain("Background, calm moments");
 });
 
+it("new_palette_is_pastel", async () => {
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+  await mount();
+  const b = [...root.querySelectorAll("button")].find((x) =>
+    x.textContent?.includes("New palette"),
+  );
+  await click(b);
+  expect(store.lib?.palettes.at(-1)?.[1].principal).toEqual({ h: 180, s: 600, v: 1000 });
+  vi.mocked(Math.random).mockRestore();
+});
+
 it("a_duplicate_stays_selected_after_renumbering_and_recolour_edits_it", async () => {
-  vi.mocked(api.saveLibrary).mockImplementation(renumbering(lib()));
   await mount();
   await act(() => void actions?.onDuplicate?.());
   await act(async () => void (await new Promise((r) => setTimeout(r, 600))));
@@ -266,4 +266,15 @@ it("a_duplicate_stays_selected_after_renumbering_and_recolour_edits_it", async (
   await typeInto(q<HTMLInputElement>("input[aria-label='Hex colour']"), "#00FF00");
   expect(pal(4)?.principal).toEqual({ h: 120, s: 1000, v: 1000 });
   expect(pal(1)?.principal).toEqual({ h: 300, s: 1000, v: 1000 });
+});
+
+it("sidebar_scrolls_on_its_own", async () => {
+  await mount();
+  const nav = q("nav") as HTMLElement;
+  expect(nav.className).toContain("overflow-y-auto");
+  expect(nav.className).toContain("min-h-0");
+  const wrap = nav.parentElement as HTMLElement;
+  expect(wrap.className).toContain("h-[calc(100%+3rem)]");
+  expect(wrap.className).not.toContain("min-h-[");
+  expect(nav.nextElementSibling?.className).toContain("overflow-y-auto");
 });

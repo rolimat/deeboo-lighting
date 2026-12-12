@@ -9,7 +9,7 @@ import { css } from "../sequences/RolePicker";
 import { Simulation } from "../sequences/Simulation";
 import type { useLibrary } from "../state/library";
 import { ColourWheel } from "./ColourWheel";
-import { fromHex, toHex } from "./colour";
+import { fromHex, pastelPalette, toHex } from "./colour";
 
 type Store = ReturnType<typeof useLibrary>;
 type RoleKey = "principal" | "contraste" | "suave";
@@ -39,12 +39,6 @@ const QUICK = [
   "#FFFFFF",
   "#FFE0B2",
 ];
-const NEW_PALETTE: Palette = {
-  name: "New palette",
-  principal: { h: 340, s: 830, v: 1000 },
-  contraste: { h: 245, s: 600, v: 840 },
-  suave: { h: 350, s: 300, v: 1000 },
-};
 
 const nameOk = (n: string) => {
   const len = [...n].length;
@@ -224,8 +218,11 @@ export function PalettesTab({
     `flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-body ${on ? "bg-card text-accent outline outline-1 outline-accent" : ""}`;
 
   return (
-    <div class="-m-6 flex min-h-[calc(100%+3rem)]">
-      <nav aria-label="Palettes" class="w-52 shrink-0 space-y-2 border-r border-border p-3">
+    <div class="-m-6 flex h-[calc(100%+3rem)]">
+      <nav
+        aria-label="Palettes"
+        class="min-h-0 w-52 shrink-0 space-y-2 overflow-y-auto border-r border-border p-3"
+      >
         <input
           type="search"
           aria-label="Search palettes"
@@ -275,14 +272,14 @@ export function PalettesTab({
           type="button"
           disabled={lib.palettes.length >= MAX_PALETTES}
           {...help(H.newPalette)}
-          onClick={() => add(NEW_PALETTE)}
+          onClick={() => add(pastelPalette(Math.floor(Math.random() * 360)))}
           class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-body text-dim disabled:opacity-40"
         >
           <Icon name="plus" />
           New palette
         </button>
       </nav>
-      <div class="min-w-0 flex-1 space-y-3 p-4">
+      <div class="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto p-4">
         {palette && colour && pickedId !== null ? (
           <>
             <div class="flex items-center gap-2">

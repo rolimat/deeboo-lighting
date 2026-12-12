@@ -5,6 +5,7 @@ use crate::paint::Hsv;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Role {
     Principal,
     Contraste,
@@ -16,6 +17,7 @@ pub enum Role {
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Palette {
     pub name: String,
     pub principal: Hsv,
@@ -26,6 +28,7 @@ pub struct Palette {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum StepLen {
     Half,
     One,
@@ -48,6 +51,7 @@ impl StepLen {
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Step {
     pub len: StepLen,
     pub roles: Vec<Role>,
@@ -66,10 +70,19 @@ pub enum ModelError {
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Sequence {
     pub name: String,
     pub moment: Moment,
     pub steps: Vec<Step>,
+    /// Calm only: cross-fade between its steps.
+    #[cfg_attr(feature = "serde", serde(default = "fade_default"))]
+    pub fade: bool,
+}
+
+#[cfg(feature = "serde")]
+fn fade_default() -> bool {
+    true
 }
 
 impl Sequence {

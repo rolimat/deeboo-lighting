@@ -6,10 +6,62 @@ use crate::clock::Position;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "ts", ts(rename = "MomentName"))]
 pub enum Moment {
     Rhythm,
     Calm,
     BuildUp,
+}
+
+/// Why the moment last changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Cause {
+    Riser,
+    Approach,
+    /// Attack energy of a mid band rose bar over bar (`mid_flux`).
+    Attacks,
+    /// The count of hits in a mid band rose (`mid_hits`).
+    Hits,
+    Quiet,
+    Teaser,
+    Groove,
+    KickDrop,
+    HatsDrop,
+    SlowReturn,
+    Collapse,
+    Timeout,
+    SoftBreak,
+    PhraseStart,
+    Undo,
+}
+
+/// How close the Build-up evidence is, as of the last `on_beat`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Progress {
+    /// Mean highs of the last closed bar.
+    pub high_bar_db: Option<f32>,
+    /// Bars at the end of the history that do not fall (within the tolerance), of the `riser_need_bars` needed.
+    pub riser_bars: u8,
+    pub riser_need_bars: u8,
+    /// Rise over those bars, of `riser_need_db` needed.
+    pub riser_rise_db: f32,
+    pub riser_need_db: f32,
+    pub riser_near_ref: bool,
+    /// Bars of Calm so far (0 outside Calm), of `approach_need_bars`.
+    pub approach_calm_bars: u8,
+    pub approach_need_bars: u8,
+    /// 4-beat highs over their reference (needs `approach_need_above_db`: the param) and their rise.
+    pub approach_above_db: f32,
+    pub approach_need_above_db: f32,
+    pub approach_rise_db: f32,
+    pub approach_need_rise_db: f32,
 }
 
 /// Thresholds are dB relative to references (medians of the last `history_beats` groove beats
@@ -63,6 +115,8 @@ pub struct DetectorParams {
     pub riser_db: f32,
     /// ...and the last is at most this far below the highs reference.
     pub riser_level_db: f32,
+    /// A riser bar may sit this far under the highest bar before it.
+    pub riser_tol_db: f32,
     /// Approach: after this many beats of Calm, the 4-beat highs mean is at least `approach_above_db`
     /// over the highs reference and `approach_rise_db` over its value `4 * approach_bars` beats ago.
     pub approach_calm_beats: u32,
@@ -82,6 +136,18 @@ pub struct DetectorParams {
     pub soft_kick_db: f32,
     pub soft_sub_db: f32,
     pub soft_high_db: f32,
+    /// `mid_flux`: a mid band's attack bars rise this much (dB), dipping at most `flux_tol_db`, ending within
+    /// `flux_level_db` of the band's reference.
+    pub flux_rise_db: f32,
+    pub flux_tol_db: f32,
+    pub flux_level_db: f32,
+    /// `mid_hits` (hit density): see the 2026-11-22 spec.
+    pub hit_k: f32,
+    pub hit_gap_ms: f32,
+    pub hit_bars: usize,
+    pub hit_ratio: f32,
+    pub hit_min_per_beat: f32,
+    pub hit_tol: f32,
     /// Which clock-position rules apply (they need a position from `on_beat`).
     pub rules: PositionRules,
 }
@@ -93,9 +159,15 @@ pub struct PositionRules {
     pub phrase_quick: bool,
     pub bar_drop: bool,
     pub late_riser: bool,
+    /// Three rising bars count anywhere in the phrase, not only in its second half.
+    pub riser_any_three: bool,
     pub aligned_bars: bool,
     /// A phrase's first bar with the kick and sub down but the highs up is a Calm (no slow return).
     pub soft_break: bool,
+    /// Attack energy of a mid band rising over bars is Build-up evidence (off in `ALL`: tuned on recordings first).
+    pub mid_flux: bool,
+    /// Hit density of a mid band rising is Build-up evidence (off in `ALL`).
+    pub mid_hits: bool,
 }
 
 impl PositionRules {
@@ -103,15 +175,21 @@ impl PositionRules {
         phrase_quick: true,
         bar_drop: true,
         late_riser: true,
+        riser_any_three: true,
         aligned_bars: true,
         soft_break: true,
+        mid_flux: false,
+        mid_hits: false,
     };
     pub const NONE: Self = Self {
         phrase_quick: false,
         bar_drop: false,
         late_riser: false,
+        riser_any_three: false,
         aligned_bars: false,
         soft_break: false,
+        mid_flux: false,
+        mid_hits: false,
     };
 }
 
@@ -139,8 +217,9 @@ impl Default for DetectorParams {
             teaser_beats: 16,
             teaser_kick_db: 6.0,
             riser_bars: 4,
-            riser_db: 7.0,
+            riser_db: 5.0,
             riser_level_db: 6.0,
+            riser_tol_db: 0.5,
             approach_calm_beats: 32,
             approach_above_db: 2.0,
             approach_rise_db: 2.0,
@@ -151,9 +230,26 @@ impl Default for DetectorParams {
             soft_kick_db: 5.0,
             soft_sub_db: 3.0,
             soft_high_db: 2.0,
+            flux_rise_db: 4.0,
+            flux_tol_db: 1.0,
+            flux_level_db: 6.0,
+            hit_k: 2.0,
+            hit_gap_ms: 40.0,
+            hit_bars: 2,
+            hit_ratio: 2.0,
+            hit_min_per_beat: 2.0,
+            hit_tol: 0.5,
             rules: PositionRules::ALL,
         }
     }
+}
+
+/// Per-band (low to high mid) attack energy of the last beat in dB, its learned reference, and hit counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MidBeat {
+    pub attack_db: [f32; 3],
+    pub attack_ref_db: [f32; 3],
+    pub hits: [u16; 3],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -206,6 +302,27 @@ impl Ring {
         self.buf[(self.head + i) % self.buf.len()]
     }
 
+    /// Pushes the newest `cap` finite values of `vals`, clamped to `REF_DB_RANGE`.
+    fn fill(&mut self, vals: &[f32]) {
+        let ok = vals.iter().filter(|v| v.is_finite());
+        let skip = ok.clone().count().saturating_sub(self.cap);
+        for v in ok.skip(skip) {
+            self.push(v.clamp(*REF_DB_RANGE.start(), *REF_DB_RANGE.end()));
+        }
+    }
+
+    /// Keeps only the newest `n` values.
+    fn keep_newest(&mut self, n: usize) {
+        if self.len() > n {
+            let vals: Vec<f32> = (self.len() - n..self.len()).map(|i| self.get(i)).collect();
+            self.buf.clear();
+            self.head = 0;
+            for v in vals {
+                self.push(v);
+            }
+        }
+    }
+
     /// Median of the stored values; `scratch` has the same capacity as the ring.
     fn median(&self, scratch: &mut Vec<f32>) -> f32 {
         scratch.clear();
@@ -223,9 +340,18 @@ fn db(x: f32) -> f32 {
 }
 
 const REF_MIN_BEATS: usize = 8;
-/// A riser bar may sit this far under the highest bar before it.
-const MONO_TOL: f32 = 0.5;
 
+/// dB range a stored reference value may take (`db()` floors at -120).
+pub const REF_DB_RANGE: std::ops::RangeInclusive<f32> = -130.0..=20.0;
+
+/// The learned level references of a detector as per-beat dB values, oldest first.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct LearnedRefs {
+    pub kick: Vec<f32>,
+    pub sub: Vec<f32>,
+    pub high: Vec<f32>,
+}
 /// Pushes `v` into a shifting window (oldest first).
 fn shift<const N: usize>(w: &mut [f32; N], v: f32) {
     w.rotate_left(1);
@@ -236,6 +362,10 @@ fn shift<const N: usize>(w: &mut [f32; N], v: f32) {
 pub struct MomentDetector {
     p: DetectorParams,
     moment: Moment,
+    cause: Option<Cause>,
+    progress: Progress,
+    /// The cause `next_moment` gives a change.
+    why: Option<Cause>,
     /// Sums of dB (kick, sub, high) and hop count since the last `on_beat`.
     sum: [f32; 3],
     hops: u32,
@@ -245,12 +375,36 @@ pub struct MomentDetector {
     /// 4-beat highs means (`4 * approach_bars + 1`) and bar means of highs (`riser_bars`).
     high4_hist: Ring,
     bars: Ring,
-    bar_sum: f32,
+    /// Bar means of the attack dB per mid band, closed together with `bars`.
+    mid_bars: [Ring; 3],
+    /// Learned attack references per mid band (same gate and length as `kick_hist`).
+    att_hist: [Ring; 3],
+    /// Sum of mid attacks since the last `on_beat`.
+    mid_sum: [f32; 3],
+    mid_last: MidBeat,
+    /// Highs dB, the three attack dB and the three hit counts, summed over the partial bar.
+    bar_sum: [f32; 7],
+    /// Bar means of hits per beat per mid band, closed together with `bars`.
+    hit_bars: [Ring; 3],
+    hop_seconds: f32,
+    /// Moving average of each band's attack (time constant 1 s), its blend per hop.
+    hit_avg: [f32; 3],
+    hit_alpha: f32,
+    /// Hops since each band's last hit, the minimum between hits, and the hits since the last `on_beat`.
+    hit_since: [u32; 3],
+    hit_gap_hops: u32,
+    hit_count: [u16; 3],
+    /// Whether each band's attack reference has `REF_MIN_BEATS` learned beats.
+    att_warm: [bool; 3],
+    /// Whether the last `close_bar` closed a bar.
+    bar_closed: bool,
     bar_beats: u32,
     /// The partial bar began with a clock position (a bar never mixes clocked and unclocked beats).
     bar_clocked: bool,
     /// Clock beat of the last beat added to the partial bar.
     bar_last_beat: u64,
+    /// Whether three rising bars count at the last beat (see `riser`).
+    riser_late: bool,
     since_return: u32,
     since_collapse: u32,
     collapse_run: u32,
@@ -287,14 +441,24 @@ pub struct MomentDetector {
 }
 
 impl MomentDetector {
-    /// `hop_seconds` is unused: features are running means per beat, so the hop
-    /// duration does not matter (and a beat of any length is covered).
+    /// `hop_seconds` only matters to the hit rule (`mid_hits`); the other features are running means
+    /// per beat, so a beat of any length is covered.
     #[must_use]
-    pub fn new(params: DetectorParams, _hop_seconds: f32) -> MomentDetector {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // a gap of a few hops
+    pub fn new(params: DetectorParams, hop_seconds: f32) -> MomentDetector {
         let cap = params.history_beats.max(1);
+        let hop_ok = hop_seconds.is_finite() && hop_seconds > 0.0;
+        let hit_gap_hops = if hop_ok {
+            (params.hit_gap_ms.max(0.0) / 1000.0 / hop_seconds).ceil() as u32
+        } else {
+            0
+        };
         MomentDetector {
             p: params,
             moment: Moment::Rhythm,
+            cause: None,
+            progress: Progress::default(),
+            why: None,
             sum: [0.0; 3],
             hops: 0,
             kick_hist: Ring::new(cap),
@@ -302,10 +466,28 @@ impl MomentDetector {
             high_hist: Ring::new(cap),
             high4_hist: Ring::new(4 * params.approach_bars.max(1) + 1),
             bars: Ring::new(params.riser_bars),
-            bar_sum: 0.0,
+            bar_sum: [0.0; 7],
+            hit_bars: std::array::from_fn(|_| Ring::new(params.hit_bars.clamp(4, 16))),
+            hop_seconds,
+            hit_avg: [0.0; 3],
+            hit_alpha: if hop_ok {
+                1.0 - (-hop_seconds).exp()
+            } else {
+                0.0
+            },
+            hit_since: [u32::MAX; 3],
+            hit_gap_hops,
+            hit_count: [0; 3],
+            att_warm: [false; 3],
+            bar_closed: false,
+            mid_bars: std::array::from_fn(|_| Ring::new(params.riser_bars)),
+            att_hist: std::array::from_fn(|_| Ring::new(cap)),
+            mid_sum: [0.0; 3],
+            mid_last: MidBeat::default(),
             bar_beats: 0,
             bar_clocked: false,
             bar_last_beat: 0,
+            riser_late: false,
             // The start of the track in Rhythm is not a return.
             since_return: u32::MAX,
             since_collapse: u32::MAX,
@@ -338,12 +520,46 @@ impl MomentDetector {
         self.sum[0] += db(frame.kick);
         self.sum[1] += db(frame.sub);
         self.sum[2] += db(frame.high);
+        for (s, a) in self.mid_sum.iter_mut().zip(frame.mid_attack) {
+            *s += a;
+        }
+        for b in 0..3 {
+            let a = frame.mid_attack[b];
+            self.hit_since[b] = self.hit_since[b].saturating_add(1);
+            // -60 dBFS: a quieter band is noise, whatever its attack.
+            let hit = a > (self.p.hit_k * self.hit_avg[b]).max(0.05)
+                && frame.mids[b] >= 1e-3
+                && self.hit_since[b] >= self.hit_gap_hops;
+            if hit {
+                self.hit_count[b] = self.hit_count[b].saturating_add(1);
+                self.hit_since[b] = 0;
+            }
+            self.hit_avg[b] += self.hit_alpha * (a - self.hit_avg[b]);
+        }
         self.hops = self.hops.saturating_add(1);
+    }
+
+    /// Attack energy and hits of the last beat (`MidBeat::default()` before the first).
+    #[must_use]
+    pub fn mid_beat(&self) -> MidBeat {
+        self.mid_last
     }
 
     #[must_use]
     pub fn moment(&self) -> Moment {
         self.moment
+    }
+
+    /// Evidence progress as of the last `on_beat`.
+    #[must_use]
+    pub fn progress(&self) -> Progress {
+        self.progress
+    }
+
+    /// Cause of the last change of moment (`None` before any).
+    #[must_use]
+    pub fn cause(&self) -> Option<Cause> {
+        self.cause
     }
 
     /// Changes the Calm and riser thresholds live; learned references, bar history and state stay.
@@ -354,25 +570,61 @@ impl MomentDetector {
     }
 
     pub fn reset(&mut self) {
-        *self = MomentDetector::new(self.p, 0.0);
+        *self = MomentDetector::new(self.p, self.hop_seconds);
     }
 
-    /// Adds this beat to the current bar of highs; when a bar completes, tells whether the last
-    /// `riser_bars` bar means form a riser. With positions and `aligned_bars` a bar closes on the clock's
-    /// beat 4; without, every 4 beats. In a phrase's second half 3 rising bars also suffice.
-    /// `late_riser` alone (`--rules riser`)
-    /// depends on the phase of the 4-beat counter, since bars are then not clock-aligned.
-    #[allow(clippy::cast_precision_loss)]
-    fn riser(&mut self, high_db: f32, high_ref_db: f32, closed: Option<Position>) -> bool {
+    /// The three reference rings, oldest value first.
+    #[must_use]
+    pub fn export_refs(&self) -> LearnedRefs {
+        let (lo, hi) = (*REF_DB_RANGE.start(), *REF_DB_RANGE.end());
+        let ring = |r: &Ring| (0..r.len()).map(|i| r.get(i).clamp(lo, hi)).collect();
+        LearnedRefs {
+            kick: ring(&self.kick_hist),
+            sub: ring(&self.sub_hist),
+            high: ring(&self.high_hist),
+        }
+    }
+
+    /// `reset()`, then fills the rings with the newest `history_beats` finite values clamped to
+    /// `REF_DB_RANGE`, cut to the shortest ring. The moment is Rhythm, and references are warm once there are `REF_MIN_BEATS`.
+    pub fn import_refs(&mut self, r: &LearnedRefs) {
+        self.reset();
+        self.kick_hist.fill(&r.kick);
+        self.sub_hist.fill(&r.sub);
+        self.high_hist.fill(&r.high);
+        // The three rings grow together; `on_beat` takes medians of all of them.
+        let n = self
+            .kick_hist
+            .len()
+            .min(self.sub_hist.len())
+            .min(self.high_hist.len());
+        for h in [&mut self.kick_hist, &mut self.sub_hist, &mut self.high_hist] {
+            h.keep_newest(n);
+        }
+    }
+
+    /// Adds this beat (highs and the mid attacks of `mid_last`) to the current bars; true when they close.
+    /// With positions and `aligned_bars` a bar closes on the clock's beat 4; without, every 4 beats. A bar
+    /// that began before the detector, after a gap or with a different clock state never counts.
+    fn close_bar(&mut self, high_db: f32, closed: Option<Position>) -> bool {
         let clock = closed.filter(|_| self.p.rules.aligned_bars);
+        let r = self.p.rules;
+        let second_half = closed.is_some_and(|c| c.bar_in_phrase > c.phrase_bars / 2);
+        self.riser_late = closed.is_some() && r.riser_any_three || r.late_riser && second_half;
+        self.bar_closed = false;
         let gap = clock.is_some_and(|c| c.beat != self.bar_last_beat.wrapping_add(1));
         if clock.is_some_and(|c| c.beat_in_bar == 1) || clock.is_some() != self.bar_clocked || gap {
-            // A bar that began before the detector (or after a gap) never counts.
-            self.bar_sum = 0.0;
+            self.bar_sum = [0.0; 7];
             self.bar_beats = 0;
             self.bar_clocked = clock.is_some();
         }
-        self.bar_sum += high_db;
+        let m = self.mid_last;
+        let vals = std::iter::once(high_db)
+            .chain(m.attack_db)
+            .chain(m.hits.map(f32::from));
+        for (s, v) in self.bar_sum.iter_mut().zip(vals) {
+            *s += v;
+        }
         self.bar_beats += 1;
         if let Some(c) = clock {
             self.bar_last_beat = c.beat;
@@ -380,48 +632,173 @@ impl MomentDetector {
                 return false;
             }
             if self.bar_beats != 4 {
-                self.bar_sum = 0.0;
+                self.bar_sum = [0.0; 7];
                 self.bar_beats = 0;
                 return false;
             }
         } else if self.bar_beats < 4 {
             return false;
         }
-        self.bars.push(self.bar_sum / 4.0);
-        self.bar_sum = 0.0;
-        self.bar_beats = 0;
-        // Second half of the phrase: the last three bars may also be a riser, besides the four.
-        let late =
-            self.p.rules.late_riser && closed.is_some_and(|c| c.bar_in_phrase > c.phrase_bars / 2);
-        let n = self.bars.cap;
-        (self.bars.is_full() && self.rising(n, high_ref_db))
-            || (late && n > 1 && self.bars.len() >= n - 1 && self.rising(n - 1, high_ref_db))
-    }
-
-    /// The last `n` bar means rise monotonically (within `MONO_TOL`) by `riser_db`, ending near the highs reference.
-    fn rising(&self, n: usize, high_ref_db: f32) -> bool {
-        let from = self.bars.len() - n;
-        let (first, last) = (self.bars.get(from), self.bars.get(self.bars.len() - 1));
-        let mut top = first;
-        let mut mono = true;
-        for i in from + 1..self.bars.len() {
-            mono &= self.bars.get(i) >= top - MONO_TOL;
-            top = top.max(self.bars.get(i));
+        self.bars.push(self.bar_sum[0] / 4.0);
+        for (ring, s) in self.mid_bars.iter_mut().zip(&self.bar_sum[1..4]) {
+            ring.push(s / 4.0);
         }
-        mono && last - first >= self.p.riser_db && last >= high_ref_db - self.p.riser_level_db
+        for (ring, s) in self.hit_bars.iter_mut().zip(&self.bar_sum[4..]) {
+            ring.push(s / 4.0);
+        }
+        self.bar_sum = [0.0; 7];
+        self.bar_beats = 0;
+        self.bar_closed = true;
+        true
     }
 
-    /// The state after this beat. `evidence`: a riser or an approach (used only from Calm).
-    fn next_moment(&mut self, evidence: bool, high4: f32, bar_drop: bool) -> Moment {
+    /// Closes the bars (`close_bar`); when one closes, tells whether the last `riser_bars` bar means of
+    /// highs form a riser. In a phrase's second half 3 rising bars also suffice. `late_riser` alone
+    /// (`--rules riser`) depends on the phase of the 4-beat counter, since bars are then not clock-aligned.
+    fn riser(&mut self, high_db: f32, high_ref_db: f32, closed: Option<Position>) -> Option<Cause> {
+        if !self.close_bar(high_db, closed) {
+            return None;
+        }
+        let (rise, tol, level) = (self.p.riser_db, self.p.riser_tol_db, self.p.riser_level_db);
+        self.rising_any(&self.bars, high_ref_db, rise, tol, level)
+            .then_some(Cause::Riser)
+    }
+
+    /// The last bars of `ring` (all of them, or one fewer when `riser_late`) rise by `rise_db`.
+    fn rising_any(&self, ring: &Ring, reference: f32, rise_db: f32, tol: f32, level: f32) -> bool {
+        let n = ring.cap;
+        let at =
+            |k: usize| ring.len() >= k && Self::rising(ring, k, reference, rise_db, tol, level);
+        at(n) || (self.riser_late && n > 1 && at(n - 1))
+    }
+
+    /// Attack energy of some mid band rose over the bars just closed (`mid_flux`).
+    fn attacks(&self, refs: [f32; 3]) -> bool {
+        let p = &self.p;
+        self.bar_closed
+            && p.rules.mid_flux
+            && (0..3).any(|b| {
+                self.att_warm[b]
+                    && self.rising_any(
+                        &self.mid_bars[b],
+                        refs[b],
+                        p.flux_rise_db,
+                        p.flux_tol_db,
+                        p.flux_level_db,
+                    )
+            })
+    }
+
+    /// The hits per beat of some mid band rose over the last `hit_bars` bars (`mid_hits`): no bar-to-bar
+    /// drop beyond `hit_tol`, the last bar at least `hit_ratio` times the first and `hit_min_per_beat`.
+    fn hits(&self) -> bool {
+        let p = &self.p;
+        let n = p.hit_bars.clamp(2, self.hit_bars[0].cap);
+        self.bar_closed
+            && p.rules.mid_hits
+            && (0..3).any(|b| {
+                let r = &self.hit_bars[b];
+                if !self.att_warm[b] || r.len() < n {
+                    return false;
+                }
+                let v = |i: usize| r.get(r.len() - n + i);
+                let (first, last) = (v(0), v(n - 1));
+                (1..n).all(|i| v(i) >= v(i - 1) - p.hit_tol)
+                    && last >= p.hit_ratio * first
+                    && last >= p.hit_min_per_beat
+            })
+    }
+
+    /// Fills `progress` after this beat's evidence rules ran; the rules read it back (`approach`).
+    fn update_progress(&mut self, high4: f32, high_ref_db: f32) {
         let p = self.p;
+        let last = self.bars.len().checked_sub(1);
+        let u8c = |n: usize| u8::try_from(n).unwrap_or(u8::MAX);
+        let cap = self.bars.cap;
+        let need = if self.riser_late && cap > 1 {
+            cap - 1
+        } else {
+            cap
+        };
+        let (riser_bars, riser_rise_db) = Self::climb(&self.bars, need, self.p.riser_tol_db);
+        let calm = self.moment == Moment::Calm;
+        let need_beats = p.approach_calm_beats;
+        let need_bars = need_beats.div_ceil(4) as usize;
+        // Rounded so that "calm bars reach the need" is exactly "the beats reach the need".
+        let calm_bars = if self.in_state >= need_beats {
+            need_bars
+        } else {
+            (self.in_state as usize / 4).min(need_bars.saturating_sub(1))
+        };
+        self.progress = Progress {
+            high_bar_db: last.map(|i| self.bars.get(i)),
+            riser_bars: u8c(riser_bars),
+            riser_need_bars: u8c(need),
+            riser_rise_db,
+            riser_need_db: p.riser_db,
+            riser_near_ref: last
+                .is_some_and(|i| self.bars.get(i) >= high_ref_db - p.riser_level_db),
+            approach_calm_bars: if calm { u8c(calm_bars) } else { 0 },
+            approach_need_bars: u8c(need_bars),
+            approach_above_db: high4 - high_ref_db,
+            approach_need_above_db: p.approach_above_db,
+            approach_rise_db: if self.high4_hist.is_full() {
+                high4 - self.high4_hist.get(0)
+            } else {
+                0.0
+            },
+            approach_need_rise_db: p.approach_rise_db,
+        };
+    }
+
+    /// The longest run (at most `n` bars of `ring`) at the end of the history that never falls more than
+    /// `tol` under its running top, and its rise.
+    fn climb(ring: &Ring, n: usize, tol: f32) -> (usize, f32) {
+        let len = ring.len();
+        let mut best = (0, 0.0);
+        for k in 1..=n.min(len) {
+            let from = len - k;
+            let first = ring.get(from);
+            let mut top = first;
+            for i in from + 1..len {
+                if ring.get(i) < top - tol {
+                    return best;
+                }
+                top = top.max(ring.get(i));
+            }
+            best = (k, ring.get(len - 1) - first);
+        }
+        best
+    }
+
+    /// The last `n` bar means of `ring` rise monotonically (within `tol`) by `rise_db`, ending within
+    /// `level` of the reference.
+    fn rising(ring: &Ring, n: usize, reference: f32, rise_db: f32, tol: f32, level: f32) -> bool {
+        let (k, rise) = Self::climb(ring, n, tol);
+        k == n && rise >= rise_db && ring.get(ring.len() - 1) >= reference - level
+    }
+
+    /// The state after this beat; `self.why` says why it changed. `evidence`: what a riser or an approach
+    /// found (used only from Calm).
+    fn next_moment(&mut self, evidence: Option<Cause>, high4: f32, bar_drop: bool) -> Moment {
+        let p = self.p;
+        self.why = None;
         self.in_state = self.in_state.saturating_add(1);
         self.since_return = self.since_return.saturating_add(1);
         self.since_collapse = self.since_collapse.saturating_add(1);
         let may = self.in_state >= p.min_state_beats;
-        let drop = (self.jump_kick && self.full_run >= p.rhythm_after_full)
-            || (self.jump_high && self.full_run >= p.hats_after_full)
-            || (!self.soft && self.near_run >= p.slow_return_beats)
-            || (self.soft && self.full_run >= p.rhythm_after_full);
+        let drop_cause = if self.jump_kick && self.full_run >= p.rhythm_after_full {
+            Some(Cause::KickDrop)
+        } else if self.jump_high && self.full_run >= p.hats_after_full {
+            Some(Cause::HatsDrop)
+        } else if (!self.soft && self.near_run >= p.slow_return_beats)
+            || (self.soft && self.full_run >= p.rhythm_after_full)
+        {
+            Some(Cause::SlowReturn)
+        } else {
+            None
+        };
+        let drop = drop_cause.is_some();
         match self.moment {
             Moment::Rhythm => {
                 // A one-bar tease: the return does not hold.
@@ -429,20 +806,35 @@ impl MomentDetector {
                     && self.beats >= 4
                     && self.kick_def.iter().sum::<f32>() / 4.0 <= -p.teaser_kick_db;
                 if may && (self.quiet_run >= p.calm_after_quiet || teaser) {
+                    self.why = Some(if self.quiet_run >= p.calm_after_quiet {
+                        Cause::Quiet
+                    } else {
+                        Cause::Teaser
+                    });
                     Moment::Calm
                 } else if may && self.groove_run >= 2 {
+                    self.why = Some(Cause::Groove);
                     Moment::BuildUp
                 } else {
                     Moment::Rhythm
                 }
             }
-            Moment::Calm if may && drop => Moment::Rhythm,
-            Moment::Calm if may && evidence && self.since_collapse >= p.refractory_beats => {
+            Moment::Calm if may && drop => {
+                self.why = drop_cause;
+                Moment::Rhythm
+            }
+            Moment::Calm
+                if may && evidence.is_some() && self.since_collapse >= p.refractory_beats =>
+            {
+                self.why = evidence;
                 Moment::BuildUp
             }
             Moment::Calm => Moment::Calm,
             // The drop is exempt from `min_state_beats`.
-            Moment::BuildUp if drop || (bar_drop && self.jump_kick) => Moment::Rhythm,
+            Moment::BuildUp if drop || (bar_drop && self.jump_kick) => {
+                self.why = drop_cause.or(Some(Cause::KickDrop));
+                Moment::Rhythm
+            }
             Moment::BuildUp => {
                 let low = high4 < self.entry_high - p.collapse_db;
                 self.collapse_run = if low { self.collapse_run + 1 } else { 0 };
@@ -451,6 +843,11 @@ impl MomentDetector {
                     || self.in_state >= p.buildup_max_beats
                 {
                     self.since_collapse = 0;
+                    self.why = Some(if self.in_state >= p.buildup_max_beats {
+                        Cause::Timeout
+                    } else {
+                        Cause::Collapse
+                    });
                     Moment::Calm
                 } else {
                     Moment::BuildUp
@@ -488,6 +885,11 @@ impl MomentDetector {
             return if to == was {
                 (next, false)
             } else {
+                self.why = Some(match to {
+                    Moment::Rhythm => Cause::Undo,
+                    Moment::Calm => Cause::Quiet,
+                    Moment::BuildUp => Cause::Groove,
+                });
                 (to, to == Moment::Rhythm)
             };
         }
@@ -502,6 +904,7 @@ impl MomentDetector {
             } else {
                 return (next, false);
             };
+            self.why = Some(Cause::PhraseStart);
             self.quick = Some((c.beat, to));
             self.quick_in_state = self.in_state;
             return (to, false);
@@ -551,7 +954,9 @@ impl MomentDetector {
         }
         let hops = self.hops as f32;
         let [kick_db, sub_db, high_db] = self.sum.map(|sum| sum / hops);
+        let attack_db = self.mid_sum.map(|sum| db(sum / hops));
         self.sum = [0.0; 3];
+        self.mid_sum = [0.0; 3];
         self.hops = 0;
 
         let (kick_ref_db, sub_ref_db, high_ref_db) = if self.kick_hist.buf.len() < REF_MIN_BEATS {
@@ -562,6 +967,19 @@ impl MomentDetector {
                 self.sub_hist.median(&mut self.scratch),
                 self.high_hist.median(&mut self.scratch),
             )
+        };
+        self.att_warm = std::array::from_fn(|b| self.att_hist[b].len() >= REF_MIN_BEATS);
+        let attack_ref_db = std::array::from_fn(|b| {
+            if self.att_warm[b] {
+                self.att_hist[b].median(&mut self.scratch)
+            } else {
+                attack_db[b]
+            }
+        });
+        self.mid_last = MidBeat {
+            attack_db,
+            attack_ref_db,
+            hits: std::mem::take(&mut self.hit_count),
         };
         let p = self.p;
         let (kd, sd, hd) = (
@@ -613,18 +1031,29 @@ impl MomentDetector {
         // Build-up evidence (used only from Calm). Bars close on clock beat 4 with positions and
         // `aligned_bars`, else every 4 beats from the first beat.
         let riser = self.riser(high_db, high_ref_db, closed);
+        let attacks = self.attacks(attack_ref_db).then_some(Cause::Attacks);
+        let hits = self.hits().then_some(Cause::Hits);
+        self.update_progress(high4, high_ref_db);
+        let g = self.progress;
         let approach = self.moment == Moment::Calm
-            && self.in_state >= p.approach_calm_beats
+            && g.approach_calm_bars >= g.approach_need_bars
             && self.high4_hist.is_full()
-            && high4 >= high_ref_db + p.approach_above_db
-            && high4 - self.high4_hist.get(0) >= p.approach_rise_db;
+            && g.approach_above_db >= g.approach_need_above_db
+            && g.approach_rise_db >= g.approach_need_rise_db;
         let groove_up = kd <= -p.groove_buildup_kick_db && hd >= p.groove_buildup_high_db;
         self.groove_run = if groove_up { self.groove_run + 1 } else { 0 };
 
         // A full beat with a kick jump on a bar's beat 1 is already the drop (`full_run >= 1` holds
         // whenever `jump_kick` is set).
         let bar_drop = p.rules.bar_drop && closed.is_some_and(|c| c.beat_in_bar == 1);
-        let mut next = self.next_moment(riser || approach, high4, bar_drop);
+        let mut next = self.next_moment(
+            riser
+                .or(approach.then_some(Cause::Approach))
+                .or(attacks)
+                .or(hits),
+            high4,
+            bar_drop,
+        );
         let mut undo = false;
         if p.rules.phrase_quick {
             (next, undo) = self.quick_move(next, closed, [quiet, full, groove_up]);
@@ -637,6 +1066,7 @@ impl MomentDetector {
             && next == Moment::Rhythm;
         if soft {
             next = Moment::Calm;
+            self.why = Some(Cause::SoftBreak);
         }
         // A soft Calm whose texture outlasts two phrases is the new level, not a break: back to Rhythm
         // with fresh references (a real quiet break resets the run and never ends this way).
@@ -648,6 +1078,7 @@ impl MomentDetector {
             let limit = closed.map_or(64, |c| 8 * u32::from(c.phrase_bars));
             if self.soft_run >= limit {
                 (next, relearn) = (Moment::Rhythm, true);
+                self.why = Some(Cause::Timeout);
             }
         }
 
@@ -655,6 +1086,9 @@ impl MomentDetector {
             self.kick_hist.push(kick_db);
             self.sub_hist.push(sub_db);
             self.high_hist.push(high_db);
+            for (h, v) in self.att_hist.iter_mut().zip(attack_db) {
+                h.push(v);
+            }
         }
         if next != self.moment {
             if next == Moment::BuildUp {
@@ -665,10 +1099,14 @@ impl MomentDetector {
                 self.since_return = 0;
             }
             self.moment = next;
+            self.cause = self.why;
             self.soft = soft;
             self.soft_run = 0;
             if relearn {
-                for h in [&mut self.kick_hist, &mut self.sub_hist, &mut self.high_hist] {
+                for h in [&mut self.kick_hist, &mut self.sub_hist, &mut self.high_hist]
+                    .into_iter()
+                    .chain(self.att_hist.iter_mut())
+                {
                     h.buf.clear();
                     h.head = 0;
                 }
@@ -704,6 +1142,96 @@ fn min_of(w: &[f32]) -> f32 {
 mod tests {
     use super::*;
     use crate::clock::PhraseBars;
+
+    /// A detector after `n` groove beats (same signal as `groove_at`).
+    fn trained(n: usize) -> (MomentDetector, BandAnalyzer) {
+        let lens = beats(128.0, n);
+        let sig = synth(&lens, |_| true, |_| true, |_| 1.0);
+        let mut a = BandAnalyzer::new(FS);
+        let mut d = MomentDetector::new(DetectorParams::default(), a.hop_len() as f32 / FS as f32);
+        let mut pos = 0;
+        for (i, &len) in lens.iter().enumerate() {
+            a.process(&sig[pos..pos + len], &mut |f| d.push(f));
+            pos += len;
+            d.on_beat(Some(Position::at(i as u64, false, PhraseBars::Eight)));
+        }
+        (d, a)
+    }
+
+    #[test]
+    fn refs_round_trip() {
+        let (mut orig, mut a) = trained(80);
+        let refs = orig.export_refs();
+        assert_eq!(
+            (refs.kick.len(), refs.sub.len(), refs.high.len()),
+            (64, 64, 64)
+        );
+        let mut fresh =
+            MomentDetector::new(DetectorParams::default(), a.hop_len() as f32 / FS as f32);
+        fresh.import_refs(&refs);
+        assert_eq!(fresh.export_refs(), refs);
+        assert_eq!(fresh.moment(), Moment::Rhythm);
+        let beat = synth(&beats(128.0, 1), |_| true, |_| true, |_| 1.0);
+        for d in [&mut orig, &mut fresh] {
+            a.process(&beat, &mut |f| d.push(f));
+        }
+        let at = Some(Position::at(80, false, PhraseBars::Eight));
+        let kick_ref = |d: &mut MomentDetector| d.on_beat(at).1.map(|f| f.kick_ref_db);
+        let (o, f) = (kick_ref(&mut orig), kick_ref(&mut fresh));
+        assert!(o.is_some());
+        assert_eq!(o, f);
+    }
+
+    #[test]
+    fn import_with_empty_sub_and_high_never_panics_on_beat() {
+        let mut d = MomentDetector::new(DetectorParams::default(), 0.0058);
+        d.import_refs(&LearnedRefs {
+            kick: vec![-20.0; 64],
+            sub: vec![],
+            high: vec![],
+        });
+        let e = d.export_refs();
+        assert_eq!((e.kick.len(), e.sub.len(), e.high.len()), (0, 0, 0));
+        let mut a = BandAnalyzer::new(FS);
+        let beat = synth(&beats(128.0, 1), |_| true, |_| true, |_| 1.0);
+        for i in 0..10 {
+            a.process(&beat, &mut |f| d.push(f));
+            d.on_beat(Some(Position::at(i, false, PhraseBars::Eight)));
+        }
+    }
+
+    #[test]
+    fn export_clamps_to_ref_range() {
+        let mut d = MomentDetector::new(DetectorParams::default(), 0.0058);
+        d.kick_hist.push(500.0);
+        d.sub_hist.push(-500.0);
+        d.high_hist.push(-20.0);
+        let e = d.export_refs();
+        assert_eq!(
+            (e.kick, e.sub, e.high),
+            (vec![20.0], vec![-130.0], vec![-20.0])
+        );
+    }
+
+    #[test]
+    fn import_bounds_values() {
+        let mut d = MomentDetector::new(DetectorParams::default(), 0.0058);
+        let mut kick = vec![f32::NAN, f32::INFINITY, -500.0, f32::NEG_INFINITY];
+        kick.extend((0..100).map(|i| i as f32 / 10.0));
+        let mut sub = vec![-500.0, f32::NAN];
+        sub.extend((0..70).map(|i| i as f32 / 10.0));
+        let r = LearnedRefs {
+            kick,
+            sub,
+            high: vec![f32::NAN, 500.0, 1.0],
+        };
+        d.import_refs(&r);
+        let e = d.export_refs();
+        // Rings are cut to the shortest (2 finite highs), newest values kept.
+        assert_eq!(e.kick, vec![9.8, 9.9]);
+        assert_eq!(e.sub, vec![6.8, 6.9]);
+        assert_eq!(e.high, vec![20.0, 1.0]);
+    }
 
     #[test]
     fn ring_keeps_at_most_its_capacity() {
@@ -999,6 +1527,7 @@ mod tests {
         assert_eq!((p.hats_after_full, p.slow_return_beats), (4, 24));
         assert_eq!((p.teaser_beats, p.riser_bars), (16, 4));
         assert_eq!((p.approach_calm_beats, p.approach_bars), (32, 8));
+        assert!((p.riser_tol_db - 0.5).abs() < f32::EPSILON);
         assert_eq!((p.collapse_beats, p.refractory_beats), (16, 16));
         assert_eq!(p.buildup_max_beats, 96);
         assert_eq!(p.rules, PositionRules::ALL);
@@ -1015,7 +1544,7 @@ mod tests {
             (p.sub_back_db, 10.0),
             (p.jump_db, 10.0),
             (p.teaser_kick_db, 6.0),
-            (p.riser_db, 7.0),
+            (p.riser_db, 5.0),
             (p.riser_level_db, 6.0),
             (p.approach_above_db, 2.0),
             (p.approach_rise_db, 2.0),
@@ -1140,6 +1669,12 @@ mod tests {
         assert!(m[59..].iter().all(|&m| m == Moment::BuildUp), "{m:?}");
     }
 
+    /// The rules before `riser_any_three`: 3 rising bars count only in a phrase's second half.
+    const ONLY_LATE: PositionRules = PositionRules {
+        riser_any_three: false,
+        ..PositionRules::ALL
+    };
+
     /// Break from beat 32; a spoiler bar (beats 76..80) then three rising bars (80..92) ending on a
     /// bar that closes at beat 91. Beat `i` closes at clock beat `i + off`.
     fn three_bar_riser(off: u64, phrase: PhraseBars, rules: PositionRules) -> Vec<Moment> {
@@ -1160,12 +1695,21 @@ mod tests {
         rules: PositionRules,
         hats: impl Fn(usize) -> f32,
     ) -> Vec<Moment> {
-        let lens = beats(128.0, 100);
-        let sig = synth(&lens, |k| k < 32, |_| true, hats);
         let params = DetectorParams {
             rules,
             ..DetectorParams::default()
         };
+        riser_run_with(off, phrase, params, hats)
+    }
+
+    fn riser_run_with(
+        off: u64,
+        phrase: PhraseBars,
+        params: DetectorParams,
+        hats: impl Fn(usize) -> f32,
+    ) -> Vec<Moment> {
+        let lens = beats(128.0, 100);
+        let sig = synth(&lens, |k| k < 32, |_| true, hats);
         let o = drive_with(&sig, &lens, params, |i| {
             Some(Position::at(i as u64 + off, false, phrase))
         });
@@ -1183,15 +1727,22 @@ mod tests {
     #[test]
     fn three_rising_bars_early_are_not() {
         // Shifted by 16 beats: the bar closes as bar 3 of 8.
-        let m = three_bar_riser(16, PhraseBars::Eight, PositionRules::ALL);
+        let m = three_bar_riser(16, PhraseBars::Eight, ONLY_LATE);
         assert_eq!(m[91], Moment::Calm, "{m:?}");
+    }
+
+    #[test]
+    fn three_rising_bars_count_in_the_first_half_with_riser_any_three() {
+        let m = three_bar_riser(16, PhraseBars::Eight, PositionRules::ALL);
+        assert_eq!(m[90], Moment::Calm, "{m:?}");
+        assert_eq!(m[91], Moment::BuildUp, "{m:?}");
     }
 
     #[test]
     fn late_riser_off_needs_four() {
         let rules = PositionRules {
             late_riser: false,
-            ..PositionRules::ALL
+            ..ONLY_LATE
         };
         let m = three_bar_riser(0, PhraseBars::Eight, rules);
         assert_eq!(m[91], Moment::Calm, "{m:?}");
@@ -1202,7 +1753,7 @@ mod tests {
     fn sixteen_bar_phrase_second_half_starts_at_bar_nine() {
         let ninth = three_bar_riser(8, PhraseBars::Sixteen, PositionRules::ALL);
         assert_eq!(ninth[91], Moment::BuildUp, "{ninth:?}");
-        let eighth = three_bar_riser(4, PhraseBars::Sixteen, PositionRules::ALL);
+        let eighth = three_bar_riser(4, PhraseBars::Sixteen, ONLY_LATE);
         assert_eq!(eighth[91], Moment::Calm, "{eighth:?}");
     }
 
@@ -1210,7 +1761,11 @@ mod tests {
     fn late_phrase_keeps_four_bar_risers() {
         // Bars 4..7 of the phrase: -12, -8, -6, -5 dB (bars 3..7 start at -12). The last three rise
         // 3 dB, all four 7 dB, and no earlier four-bar window reaches 7.
-        let m = riser_run(0, PhraseBars::Eight, PositionRules::ALL, |k| match k {
+        let seven = DetectorParams {
+            riser_db: 7.0,
+            ..DetectorParams::default()
+        };
+        let m = riser_run_with(0, PhraseBars::Eight, seven, |k| match k {
             0..=31 => 0.0,
             32..=79 => -12.0,
             80..=83 => -8.0,
@@ -1227,7 +1782,7 @@ mod tests {
         let at = |b: u64| Some(Position::at(b, false, PhraseBars::Eight));
         // Bar 1 beats 1-2, then a capture gap, then bar 2 beats 3-4: four beats, not one bar.
         for b in [0, 1, 6, 7] {
-            d.riser(0.0, 0.0, at(b));
+            let _ = d.riser(0.0, 0.0, at(b));
         }
         assert_eq!(d.bars.len(), 0);
     }
@@ -1241,12 +1796,15 @@ mod tests {
         };
         let mut d = MomentDetector::new(p, 0.0);
         for i in 0..16 {
-            d.riser(-30.0, 0.0, late(i)); // old bars, wiped by the reset
+            let _ = d.riser(-30.0, 0.0, late(i)); // old bars, wiped by the reset
         }
         d.reset();
         // Bars 6, 7, 8 of the phrase at 0, 5, 10 dB: only the third completes a late riser.
         let ends: Vec<bool> = (0..12)
-            .map(|i| d.riser([0.0, 5.0, 10.0][i as usize / 4], 10.0, late(i)))
+            .map(|i| {
+                d.riser([0.0, 5.0, 10.0][i as usize / 4], 10.0, late(i))
+                    .is_some()
+            })
             .collect();
         assert!(ends[..11].iter().all(|&r| !r), "{ends:?}");
         assert!(ends[11], "{ends:?}");
@@ -1277,21 +1835,76 @@ mod tests {
     }
 
     #[test]
-    fn the_same_rise_after_16_beats_of_calm_is_not_a_buildup_yet() {
-        // Calm began at 33: until it is 32 beats old (beat 66) the approach rule is silent.
-        let m = moments(&groove(66, |k| k < 32, late_hats(49)));
-        assert!(m[33..].iter().all(|&m| m == Moment::Calm), "{m:?}");
+    fn approach_fires_after_four_bars_of_calm() {
+        // Calm began at 33; the rise starts at 49, when Calm is 16 beats old.
+        let four_bars = DetectorParams {
+            approach_calm_beats: 16,
+            approach_bars: 4,
+            ..DetectorParams::default()
+        };
+        let lens = beats(128.0, 66);
+        let sig = synth(&lens, |k| k < 32, |_| true, late_hats(49));
+        let m = moments(&drive_with(&sig, &lens, four_bars, |_| None));
+        assert!(m[33..49].iter().all(|&m| m == Moment::Calm), "{m:?}");
+        assert_eq!(m[65], Moment::BuildUp, "{m:?}");
+        // Calm only 12 beats old when the rise starts and 16 beats are needed: nothing yet at 48.
+        let m = moments(&groove(60, |k| k < 32, late_hats(45)));
+        assert_eq!(m[47], Moment::Calm, "{m:?}");
     }
 
     #[test]
+    fn the_same_rise_before_32_beats_of_calm_is_not_a_buildup_by_default() {
+        // Calm began at 33; the rise starts at 49 (16 beats old). Until it is 32 beats old (beat 65)
+        // the approach rule is silent with the default timing.
+        let m = moments(&groove(66, |k| k < 32, late_hats(49)));
+        assert!(m[33..65].iter().all(|&m| m == Moment::Calm), "{m:?}");
+    }
+
+    #[test]
+    fn riser_tolerates_a_one_db_dip_when_tol_is_1_5() {
+        // Bars at -14, -8, -9, -2 dB (beats 56..72): a 12 dB rise with a 1 dB dip, ending near the groove.
+        // Only the four-bar rule applies; the earlier windows rise less than 7 dB.
+        let hats = |k: usize| match k {
+            0..=31 => 0.0,
+            32..=59 => -14.0,
+            60..=63 => -8.0,
+            64..=67 => -9.0,
+            _ => -2.0,
+        };
+        let rules = PositionRules {
+            late_riser: false,
+            ..ONLY_LATE
+        };
+        let tol = |riser_tol_db| DetectorParams {
+            riser_db: 7.0,
+            riser_tol_db,
+            rules,
+            ..DetectorParams::default()
+        };
+        let m = riser_run_with(0, PhraseBars::Eight, tol(1.5), hats);
+        assert_eq!(m[70], Moment::Calm, "{m:?}");
+        assert_eq!(m[71], Moment::BuildUp, "{m:?}");
+        let m = riser_run_with(0, PhraseBars::Eight, tol(0.5), hats);
+        assert!(m[33..].iter().all(|&m| m == Moment::Calm), "{m:?}");
+    }
+
+    // A 2-beat fill can pass the 3-bar riser at the default 5 dB; on the test songs this did not happen (spec 2026-11-21 §7).
+    #[test]
     fn a_short_fill_inside_a_break_is_not_a_buildup() {
-        // Two loud beats of hats (a fill) do not make a bar that rises 7 dB.
-        let o = groove(
-            72,
+        // Two loud beats of hats (a fill) do not make a bar that rises 7 dB. They come before the approach
+        // rule wakes up (32 beats of Calm); after that the 4-beat mean would see them.
+        let lens = beats(128.0, 72);
+        let sig = synth(
+            &lens,
             |k| k < 32,
-            |k| if (50..52).contains(&k) { 10.0 } else { 0.0 },
+            |_| true,
+            |k| if (40..42).contains(&k) { 10.0 } else { 0.0 },
         );
-        let m = moments(&o);
+        let seven = DetectorParams {
+            riser_db: 7.0,
+            ..DetectorParams::default()
+        };
+        let m = moments(&drive_with(&sig, &lens, seven, |_| None));
         assert!(m[33..].iter().all(|&m| m == Moment::Calm), "{m:?}");
     }
 
@@ -2353,5 +2966,475 @@ mod tests {
         d.moment = Moment::Calm;
         assert_eq!(d.on_beat(None), (Moment::Calm, None));
         assert_eq!(d.moment(), Moment::Calm);
+    }
+
+    /// The cause the detector reports on the first beat that enters `to`.
+    fn cause_into(
+        sig: &[f32],
+        lens: &[usize],
+        params: DetectorParams,
+        closed: impl Fn(usize) -> Option<Position>,
+        to: Moment,
+    ) -> Option<Cause> {
+        let mut a = BandAnalyzer::new(FS);
+        let mut d = MomentDetector::new(params, a.hop_len() as f32 / FS as f32);
+        assert_eq!(d.cause(), None);
+        let (mut pos, mut prev) = (0, d.moment());
+        for (i, &len) in lens.iter().enumerate() {
+            a.process(&sig[pos..pos + len], &mut |f| d.push(f));
+            pos += len;
+            let (m, _) = d.on_beat(closed(i));
+            if m == to && prev != to {
+                return d.cause();
+            }
+            prev = m;
+        }
+        panic!("never entered {to:?}");
+    }
+
+    fn cause_of(
+        n: usize,
+        kick: impl Fn(usize) -> bool,
+        high: impl Fn(usize) -> f32,
+        to: Moment,
+    ) -> Option<Cause> {
+        let lens = beats(128.0, n);
+        let sig = synth(&lens, kick, |_| true, high);
+        cause_into(&sig, &lens, DetectorParams::default(), |_| None, to)
+    }
+
+    #[test]
+    fn cause_of_a_quiet_break_is_quiet() {
+        let c = cause_of(48, |k| k < 32, |_| 0.0, Moment::Calm);
+        assert_eq!(c, Some(Cause::Quiet));
+    }
+
+    #[test]
+    fn cause_of_a_slow_or_kick_return() {
+        let c = cause_of(48, |k| !(32..36).contains(&k), |_| 0.0, Moment::Rhythm);
+        assert!(
+            matches!(c, Some(Cause::KickDrop | Cause::SlowReturn)),
+            "{c:?}"
+        );
+    }
+
+    #[test]
+    fn cause_of_a_riser_buildup_is_riser() {
+        let c = cause_of(72, |k| k < 32, riser_hats(0.0), Moment::BuildUp);
+        assert_eq!(c, Some(Cause::Riser));
+    }
+
+    #[test]
+    fn cause_of_an_approach_buildup_is_approach() {
+        let c = cause_of(90, |k| k < 32, late_hats(70), Moment::BuildUp);
+        assert_eq!(c, Some(Cause::Approach));
+    }
+
+    #[test]
+    fn cause_of_a_kick_jump_is_kick_drop() {
+        let c = cause_of(
+            64,
+            |k| !(32..55).contains(&k),
+            |k| if k < 55 { ramp(k.min(51)) } else { 0.0 },
+            Moment::Rhythm,
+        );
+        assert_eq!(c, Some(Cause::KickDrop));
+    }
+
+    #[test]
+    fn cause_of_a_collapse_and_of_a_timeout() {
+        let lens = beats(128.0, 160);
+        let sig = synth_gain(
+            &lens,
+            |k| if k < 40 { 1.0 } else { 0.3 },
+            |_| true,
+            |k| if (40..50).contains(&k) { 20.0 } else { 0.0 },
+        );
+        let c = cause_into(
+            &sig,
+            &lens,
+            DetectorParams::default(),
+            |_| None,
+            Moment::Calm,
+        );
+        assert_eq!(c, Some(Cause::Collapse));
+        let sig = synth_gain(
+            &lens,
+            |k| if k < 40 { 1.0 } else { 0.4 },
+            |_| true,
+            |k| {
+                if k < 40 { 0.0 } else { 10.0 }
+            },
+        );
+        let c = cause_into(
+            &sig,
+            &lens,
+            DetectorParams::default(),
+            |_| None,
+            Moment::Calm,
+        );
+        assert_eq!(c, Some(Cause::Timeout));
+    }
+
+    #[test]
+    fn progress_counts_the_bars_and_db_of_a_rising_riser() {
+        let lens = beats(128.0, 60);
+        let sig = synth(&lens, |k| k < 32, |_| true, riser_hats(0.0));
+        let mut a = BandAnalyzer::new(FS);
+        let mut d = MomentDetector::new(DetectorParams::default(), a.hop_len() as f32 / FS as f32);
+        let mut pos = 0;
+        let mut at = Vec::new();
+        for &len in &lens {
+            a.process(&sig[pos..pos + len], &mut |f| d.push(f));
+            pos += len;
+            d.on_beat(None);
+            at.push(d.progress());
+        }
+        assert_eq!(at[0].high_bar_db, None);
+        let flat = at[31];
+        assert!(flat.riser_rise_db.abs() < 1.0, "{flat:?}");
+        let p = at[59];
+        assert_eq!(p.riser_bars, p.riser_need_bars, "{p:?}");
+        assert!(p.riser_rise_db >= p.riser_need_db, "{p:?}");
+        assert!(p.high_bar_db.is_some(), "{p:?}");
+    }
+
+    /// Moment and progress after every beat, with clock positions (`off` shifts the beat counter).
+    fn progress_run(
+        sig: &[f32],
+        lens: &[usize],
+        params: DetectorParams,
+        off: u64,
+    ) -> Vec<(Moment, Progress)> {
+        let mut a = BandAnalyzer::new(FS);
+        let mut d = MomentDetector::new(params, a.hop_len() as f32 / FS as f32);
+        let mut pos = 0;
+        let mut out = Vec::new();
+        for (i, &len) in lens.iter().enumerate() {
+            a.process(&sig[pos..pos + len], &mut |f| d.push(f));
+            pos += len;
+            let (m, _) = d.on_beat(Some(Position::at(i as u64 + off, false, PhraseBars::Eight)));
+            out.push((m, d.progress()));
+        }
+        out
+    }
+
+    #[test]
+    fn progress_shows_every_riser_condition_met_when_a_three_bar_riser_fires() {
+        let hats = |k: usize| match k {
+            0..=31 => 0.0,
+            32..=75 => -20.0,
+            76..=79 => -10.0,
+            80..=83 => -16.0,
+            84..=87 => -9.0,
+            _ => -2.0,
+        };
+        let lens = beats(128.0, 100);
+        let sig = synth(&lens, |k| k < 32, |_| true, hats);
+        let run = progress_run(&sig, &lens, DetectorParams::default(), 0);
+        let fired = run.iter().position(|(m, _)| *m == Moment::BuildUp).unwrap();
+        let p = run[fired].1;
+        assert_eq!(p.riser_need_bars, 3, "{p:?}");
+        assert!(p.riser_bars >= p.riser_need_bars, "{p:?}");
+        assert!(p.riser_rise_db >= p.riser_need_db, "{p:?}");
+        assert!(p.riser_near_ref, "{p:?}");
+    }
+
+    #[test]
+    fn progress_shows_every_approach_condition_met_when_the_approach_fires() {
+        let lens = beats(128.0, 90);
+        let sig = synth(&lens, |k| k < 32, |_| true, late_hats(70));
+        let run = progress_run(&sig, &lens, DetectorParams::default(), 0);
+        let fired = run.iter().position(|(m, _)| *m == Moment::BuildUp).unwrap();
+        let p = run[fired].1;
+        assert!(p.approach_calm_bars >= p.approach_need_bars, "{p:?}");
+        assert!(p.approach_above_db >= p.approach_need_above_db, "{p:?}");
+        assert!(p.approach_rise_db >= p.approach_need_rise_db, "{p:?}");
+    }
+
+    /// Adds a 20 ms Hann burst at 775 Hz (the middle mid band) starting at `at`.
+    fn add_burst(sig: &mut [f32], at: usize) {
+        for i in 0..960 {
+            let env = (std::f32::consts::PI * i as f32 / 960.0).sin().powi(2);
+            sig[at + i] += 0.3 * env * (std::f32::consts::TAU * 775.0 * i as f32 / FS as f32).sin();
+        }
+    }
+
+    /// A groove for 32 beats, then a Calm (no kick, flat hats) with `rate(beat)` bursts spread over each beat.
+    fn roll(lens: &[usize], rate: impl Fn(usize) -> usize) -> Vec<f32> {
+        let mut sig = synth(lens, |k| k < 32, |_| true, |_| 0.0);
+        let mut start = 0;
+        for (k, &len) in lens.iter().enumerate() {
+            let n = rate(k);
+            for j in 0..n {
+                add_burst(&mut sig, start + 1000 + j * ((len - 2000) / n));
+            }
+            start += len;
+        }
+        sig
+    }
+
+    /// One burst per beat up to beat 36, then the rate doubles each bar (2, 4, 8 per beat); beat `i` closes
+    /// at clock beat `i`. Three bars of rise (1, 2, 4) close at beat 43, in the Calm that began at 32.
+    fn doubling(k: usize) -> usize {
+        1 << ((k.saturating_sub(32)) / 4).min(3)
+    }
+
+    fn flux_params(on: bool) -> DetectorParams {
+        DetectorParams {
+            rules: PositionRules {
+                mid_flux: on,
+                ..PositionRules::ALL
+            },
+            ..DetectorParams::default()
+        }
+    }
+
+    #[allow(clippy::unnecessary_wraps)] // the shape `drive_with` wants
+    fn at_clock(i: usize) -> Option<Position> {
+        Some(Position::at(i as u64, false, PhraseBars::Eight))
+    }
+
+    #[test]
+    fn mid_rules_are_off_by_default() {
+        const {
+            assert!(!PositionRules::ALL.mid_flux && !PositionRules::ALL.mid_hits);
+            assert!(!PositionRules::NONE.mid_flux && !PositionRules::NONE.mid_hits);
+        }
+        assert!(!DetectorParams::default().rules.mid_flux);
+    }
+
+    #[test]
+    fn rising_attacks_in_calm_are_buildup() {
+        let lens = beats(128.0, 56);
+        let sig = roll(&lens, doubling);
+        let on = drive_with(&sig, &lens, flux_params(true), at_clock);
+        let m = moments(&on);
+        assert!(m[33..43].iter().all(|&m| m == Moment::Calm), "{m:?}");
+        assert_eq!(m[43], Moment::BuildUp, "{m:?}");
+        let mut a = BandAnalyzer::new(FS);
+        let mut d = MomentDetector::new(flux_params(true), 0.0);
+        let mut pos = 0;
+        for (i, &len) in lens.iter().enumerate().take(44) {
+            a.process(&sig[pos..pos + len], &mut |f| d.push(f));
+            pos += len;
+            d.on_beat(at_clock(i));
+        }
+        assert_eq!(d.cause(), Some(Cause::Attacks));
+        let off = drive_with(&sig, &lens, flux_params(false), at_clock);
+        assert!(moments(&off)[33..].iter().all(|&m| m == Moment::Calm));
+    }
+
+    #[test]
+    fn steady_attacks_stay_calm() {
+        let lens = beats(128.0, 56);
+        let sig = roll(&lens, |_| 4);
+        let m = moments(&drive_with(&sig, &lens, flux_params(true), at_clock));
+        assert!(m[33..].iter().all(|&m| m == Moment::Calm), "{m:?}");
+    }
+
+    #[test]
+    fn attack_level_does_not_depend_on_tempo() {
+        // The same bursts per second: the per-hop mean does not care how long a beat is.
+        let level = |bpm: f32| {
+            let lens = beats(bpm, 40);
+            let mut sig = synth(&lens, |_| true, |_| true, |_| 0.0);
+            for j in 0..sig.len() / 6000 - 1 {
+                add_burst(&mut sig, 1000 + j * 6000);
+            }
+            let mut a = BandAnalyzer::new(FS);
+            let mut d = MomentDetector::new(DetectorParams::default(), 0.0);
+            let mut pos = 0;
+            for &len in &lens {
+                a.process(&sig[pos..pos + len], &mut |f| d.push(f));
+                pos += len;
+                d.on_beat(None);
+            }
+            d.mid_beat().attack_db[1]
+        };
+        let (a, b) = (level(120.0), level(140.0));
+        assert!(a > -60.0 && (a - b).abs() < 1.0, "{a} vs {b}");
+    }
+
+    #[test]
+    fn a_clock_gap_restarts_the_mid_bars() {
+        let lens = beats(128.0, 56);
+        let sig = roll(&lens, doubling);
+        let gap = |i: usize| {
+            Some(Position::at(
+                i as u64 + if i >= 42 { 2 } else { 0 },
+                false,
+                PhraseBars::Eight,
+            ))
+        };
+        let plain = moments(&drive_with(&sig, &lens, flux_params(true), at_clock));
+        assert_eq!(plain[43], Moment::BuildUp, "{plain:?}");
+        // The gap drops the half bar being counted: the rise is not complete until a bar later.
+        let with = moments(&drive_with(&sig, &lens, flux_params(true), gap));
+        assert!(with[33..=44].iter().all(|&m| m == Moment::Calm), "{with:?}");
+        assert_eq!(with[45], Moment::BuildUp, "{with:?}");
+    }
+    fn hit_params(on: bool) -> DetectorParams {
+        DetectorParams {
+            rules: PositionRules {
+                mid_hits: on,
+                ..PositionRules::ALL
+            },
+            ..DetectorParams::default()
+        }
+    }
+
+    /// Bursts per beat: 1 in the groove, then 2, 4, 8 per bar from the Calm's first bar.
+    fn hit_doubling(k: usize) -> usize {
+        if k < 32 {
+            1
+        } else {
+            2 << ((k - 32) / 4).min(2)
+        }
+    }
+
+    #[test]
+    fn doubling_hits_in_calm_are_buildup() {
+        let lens = beats(128.0, 56);
+        let sig = roll(&lens, hit_doubling);
+        let on = moments(&drive_with(&sig, &lens, hit_params(true), at_clock));
+        assert!(on[33..35].iter().all(|&m| m == Moment::Calm), "{on:?}");
+        assert!(on[35..].contains(&Moment::BuildUp), "{on:?}");
+        let mut a = BandAnalyzer::new(FS);
+        let mut d = MomentDetector::new(hit_params(true), a.hop_len() as f32 / FS as f32);
+        let mut pos = 0;
+        for (i, &len) in lens.iter().enumerate() {
+            a.process(&sig[pos..pos + len], &mut |f| d.push(f));
+            pos += len;
+            d.on_beat(at_clock(i));
+            if d.moment() == Moment::BuildUp {
+                break;
+            }
+        }
+        assert_eq!(d.cause(), Some(Cause::Hits));
+        let off = drive_with(&sig, &lens, hit_params(false), at_clock);
+        assert!(moments(&off)[33..].iter().all(|&m| m == Moment::Calm));
+    }
+
+    #[test]
+    fn steady_hits_stay_calm() {
+        let lens = beats(128.0, 56);
+        let sig = roll(&lens, |_| 4);
+        let m = moments(&drive_with(&sig, &lens, hit_params(true), at_clock));
+        assert!(m[33..].iter().all(|&m| m == Moment::Calm), "{m:?}");
+    }
+
+    #[test]
+    fn sparse_hits_stay_calm() {
+        // 1 then 1.5 per beat: below `hit_min_per_beat` even though it rises.
+        let lens = beats(128.0, 56);
+        let sig = roll(&lens, |k| if k < 36 || k % 2 == 0 { 1 } else { 2 });
+        let m = moments(&drive_with(&sig, &lens, hit_params(true), at_clock));
+        assert!(m[33..].iter().all(|&m| m == Moment::Calm), "{m:?}");
+    }
+
+    /// Hits counted over one beat of `sig` with a gap of `gap_ms`.
+    fn hits_in(sig: &[f32], gap_ms: f32) -> [u16; 3] {
+        let params = DetectorParams {
+            hit_gap_ms: gap_ms,
+            ..hit_params(true)
+        };
+        let mut a = BandAnalyzer::new(FS);
+        let mut d = MomentDetector::new(params, a.hop_len() as f32 / FS as f32);
+        a.process(sig, &mut |f| d.push(f));
+        d.on_beat(None);
+        d.mid_beat().hits
+    }
+
+    #[test]
+    fn hits_closer_than_the_gap_count_once() {
+        let mut sig = vec![0.0; 20_000];
+        add_burst(&mut sig, 4000);
+        add_burst(&mut sig, 4960);
+        assert_eq!(hits_in(&sig, 40.0)[1], 1);
+        // Control: bursts 100 ms apart are two hits.
+        let mut sig = vec![0.0; 20_000];
+        add_burst(&mut sig, 4000);
+        add_burst(&mut sig, 8800);
+        assert_eq!(hits_in(&sig, 40.0)[1], 2);
+    }
+
+    fn frame(mid: f32, attack: f32) -> HopFrame {
+        HopFrame {
+            kick: 0.0,
+            sub: 0.0,
+            high: 0.0,
+            onset: 0.0,
+            mids: [mid; 3],
+            mid_attack: [attack; 3],
+        }
+    }
+
+    #[test]
+    fn a_silent_band_counts_no_hits() {
+        let mut d = MomentDetector::new(hit_params(true), 0.0058);
+        for _ in 0..200 {
+            d.push(frame(3e-4, 1.0)); // -70 dBFS
+        }
+        d.on_beat(None);
+        let m = d.mid_beat();
+        assert_eq!(m.hits, [0; 3]);
+        assert!(
+            m.attack_db
+                .iter()
+                .chain(&m.attack_ref_db)
+                .all(|v| v.is_finite())
+        );
+    }
+
+    #[test]
+    fn reset_keeps_the_hop_and_clears_the_average() {
+        let mut d = MomentDetector::new(hit_params(true), 0.0058);
+        // A long run of loud attacks lifts the moving average far above 1.
+        for _ in 0..600 {
+            d.push(frame(0.01, 1.0));
+        }
+        d.reset();
+        d.push(frame(0.01, 1.0));
+        for _ in 0..2 {
+            d.push(frame(0.01, 0.0));
+        }
+        d.push(frame(0.01, 1.0)); // 3 hops later: inside the 40 ms gap
+        d.on_beat(None);
+        assert_eq!(d.mid_beat().hits, [1; 3]);
+    }
+
+    #[test]
+    fn a_roll_right_after_import_refs_has_no_mid_reference_yet() {
+        let lens = beats(128.0, 56);
+        // Calm from the first beat, bursts doubling every bar: the imported refs carry no mid history.
+        let mut sig = synth(&lens, |_| false, |_| true, |_| 0.0);
+        let mut start = 0;
+        for (k, &len) in lens.iter().enumerate() {
+            let n = 1 << (k / 4).min(3);
+            for j in 0..n {
+                add_burst(&mut sig, start + 1000 + j * ((len - 2000) / n));
+            }
+            start += len;
+        }
+        let mut a = BandAnalyzer::new(FS);
+        let mut d = MomentDetector::new(flux_params(true), a.hop_len() as f32 / FS as f32);
+        d.import_refs(&LearnedRefs {
+            kick: vec![-20.0; 64],
+            sub: vec![-20.0; 64],
+            high: vec![-30.0; 64],
+        });
+        let mut pos = 0;
+        let mut calm = false;
+        for (i, &len) in lens.iter().enumerate() {
+            a.process(&sig[pos..pos + len], &mut |f| d.push(f));
+            pos += len;
+            calm |= d.on_beat(at_clock(i)).0 == Moment::Calm;
+            assert_ne!(d.cause(), Some(Cause::Attacks), "beat {i}");
+        }
+        assert!(
+            calm,
+            "the roll must reach a Calm for the check to mean anything"
+        );
     }
 }

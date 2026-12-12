@@ -11,6 +11,7 @@ import { SetupTab } from "./setup/SetupTab";
 import { HelpProvider, help } from "./shell/Help";
 import { H } from "./help-texts";
 import { TopBar, TABS, type Tab } from "./shell/TopBar";
+import { answerFlushRequests } from "./state/flush";
 import { useLibrary } from "./state/library";
 import { installDropGuard } from "./drag";
 
@@ -53,6 +54,7 @@ export function App() {
     [store.onRemap],
   );
   useEffect(installDropGuard, []);
+  useEffect(answerFlushRequests, []);
   useEffect(() => {
     let off: (() => void) | undefined;
     let alive = true;

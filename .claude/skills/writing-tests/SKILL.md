@@ -1,6 +1,6 @@
 ---
 name: writing-tests
-description: Use when adding a feature or fixing a bug in any language: TDD loop, where each kind of test belongs, naming, simulated time and fixtures for light-core, property tests, Vitest with a mocked api for the UI.
+description: Use when adding a feature or fixing a bug in any language: TDD loop, where each kind of test belongs, naming, simulated time and fixtures for light-core, property tests, Vitest on the shared fake backend for the UI.
 ---
 
 # Writing tests
@@ -18,7 +18,8 @@ Bug fix: first a test that reproduces it.
 | Parsers (DP 61, MIDI, config, cloud responses) | same | `proptest`: never panic, round-trip |
 | Secret handling | the module owning the secret | Assert logs and `Debug` output contain no secret |
 | App glue (settings, DTO, credentials file) | unit tests in the module | pure helpers, temp dirs, check 0600 |
-| UI views | `ui/src/*.test.ts` | Vitest + jsdom, mocked `api` |
+| UI views | `ui/src/*.test.ts` | Vitest + jsdom, `useFake(api)` (shared fake backend; its `quit` and `requestClose()` run Rust's flush round trip, `fake.performed` lists `exit`/`close`); `ipc.test.ts` forbids `vi.mock` of an api module |
+| Saved data reaching the engine | inline tests in `src-tauri/src/state.rs` | `AppState::default()` with a `sync_channel` as the runtime (`full_queue()`); assert what the receiver gets, never call a `#[tauri::command]` |
 | Audio analysis | `crates/light-core` | Synthetic signals only |
 
 Real MIDI, audio and the strip are never used in automated tests; they are the manual acceptance tests
@@ -28,9 +29,12 @@ Real MIDI, audio and the strip are never used in automated tests; they are the m
 Analysing 10 min of synthetic 48 kHz audio must take < 1 s on one thread (spec §13). Run it in CI with a x3 margin.
 
 ## Generated fixtures
-`ui/src/editor/sequences/player-fixture.json` is what the real engine shows (UI simulation must match). The Rust test
+`ui/src/editor/sequences/player-fixture.json` is what the real engine shows, including each step's time `t` (UI simulation must match). The Rust test
 `crates/light-core/tests/player_fixture.rs` fails on drift; regenerate with
 `UPDATE_FIXTURES=1 cargo test -p light-core --test player_fixture` (in Docker) and commit the JSON.
+`ui/src/wire.ts` is generated from the Rust wire types (ts-rs, dev-dependency); `wire_ts_matches_the_rust_types` in `src-tauri/src/wire.rs`
+fails when it is stale; regenerate with `UPDATE_FIXTURES=1 cargo test -p deeboo-lighting wire` (in Docker) and commit it.
+`ui/src/fake/behaviour-fixture.json` holds before/after cases of the real `save_library` / `patch_settings` (`behaviour_fixture_matches_the_commands`, `wire.rs`); `backend.test.ts` replays them against the fake. Same regenerate command (it matches the `wire` filter).
 
 ## Naming
 `snake_case_behaviour` stating the outcome, e.g. `pencil_red_on_odd_segments_matches_fixture`,

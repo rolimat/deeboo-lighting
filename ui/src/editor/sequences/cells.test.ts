@@ -1,20 +1,20 @@
 import { expect, it } from "vitest";
-import type { Step } from "../api";
+import type { Role, Step } from "../api";
 import { doubleBars, fromCells, halveBars, setBars, toCells } from "./cells";
 
 const HB: Record<string, number> = { half: 1, one: 2, two: 4, four: 8 };
-const ROLES = ["principal", "contraste", "suave", "off"];
+const ROLES: Role[] = ["principal", "contraste", "suave", "off"];
 
 /** Small deterministic PRNG so the property-style cases are repeatable. */
 function rng(seed: number) {
   let s = seed;
   return () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
 }
-function randomCols(r: () => number, bars: number, segs: number): string[][] {
-  const cols: string[][] = [];
+function randomCols(r: () => number, bars: number, segs: number): Role[][] {
+  const cols: Role[][] = [];
   while (cols.length < bars * 8) {
     // Runs of equal columns, so merging has something to do.
-    const col = Array.from({ length: segs }, () => ROLES[Math.floor(r() * ROLES.length)] as string);
+    const col = Array.from({ length: segs }, () => ROLES[Math.floor(r() * ROLES.length)] as Role);
     for (let n = 1 + Math.floor(r() * 5); n > 0 && cols.length < bars * 8; n--) cols.push(col);
   }
   return cols;
@@ -47,9 +47,9 @@ it("steps_never_cross_bars", () => {
 });
 
 it("equal_columns_merge_into_the_longest_step_that_fits", () => {
-  const same = Array.from({ length: 16 }, () => ["principal"]);
+  const same = Array.from({ length: 16 }, () => ["principal" as const]);
   expect(fromCells(same).map((s) => s.len)).toEqual(["four", "four"]);
-  const five = Array.from({ length: 8 }, (_, i) => (i < 5 ? ["suave"] : ["off"]));
+  const five = Array.from({ length: 8 }, (_, i) => (i < 5 ? ["suave" as const] : ["off" as const]));
   expect(fromCells(five).map((s) => s.len)).toEqual(["two", "half", "one", "half"]);
 });
 
