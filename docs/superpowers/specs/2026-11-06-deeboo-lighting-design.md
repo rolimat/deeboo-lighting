@@ -328,8 +328,10 @@ manda sobre esta sección):
    siguiente. Ajuste avanzado en ms, con un valor inicial a calibrar en la prueba de aceptación. El adelanto real nunca
    baja de un tick MIDI y cuarto al tempo actual (el cuarto absorbe el jitter del clock; 20 ms como mínimo): con 0 ms el envío coincidía con el
    medio beat siguiente, que lo descartaba antes de salir, y la tira no cambiaba nunca. Además, cada tick envía antes
-   lo que ya vence, para que el replan del pulso no lo descarte. Ese adelanto vale para el primer mensaje de un paso, y solo si el
-   espaciado lo permite; los mensajes siguientes de un paso de varios mensajes salen después del paso.
+   lo que ya vence, para que el replan del pulso no lo descarte. El primer mensaje de un paso se planifica con ese adelanto antes del paso (el adelanto
+   real puede ser mayor que el mínimo, que es solo un suelo); sale más tarde solo si el paso ya vence o queda a menos del adelanto (sale
+   ya) o si el espaciado desde el envío anterior lo empuja. Los mensajes siguientes del paso salen cada 125 ms, así que caen después del paso solo si el
+   adelanto es menor que el tiempo que necesitan (con 300 ms de adelanto y tres mensajes, los tres salen antes del paso).
 6. El editor **avisa** en las columnas de la rejilla cuyo paso necesita más de un mensaje ("se verá en dos tiempos").
 
 ### 6.6 Luces / Apagar y reposo
