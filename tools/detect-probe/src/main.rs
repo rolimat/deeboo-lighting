@@ -277,7 +277,7 @@ fn play_realtime(
     let cfg = dev
         .default_output_config()
         .map_err(|e| CliError::Audio(e.to_string()))?;
-    let (out_rate, channels) = (cfg.sample_rate().0, usize::from(cfg.channels()));
+    let (out_rate, channels) = (cfg.sample_rate(), usize::from(cfg.channels()));
     if cfg.sample_format() != cpal::SampleFormat::F32 {
         return Err(CliError::Audio("default output is not f32".into()));
     }

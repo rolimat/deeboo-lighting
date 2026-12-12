@@ -112,8 +112,11 @@ pub fn apply(app: &AppHandle, prev: Option<&TrayView>, view: &TrayView) {
             return;
         };
         if let Some((name, template)) = icon {
-            // One call: on macOS a separate `set_icon` would reset the template flag.
-            let _ = main.set_icon_with_as_template(image(&name), template);
+            let _ = if template {
+                main.set_icon_templated(image(&name))
+            } else {
+                main.set_icon(image(&name))
+            };
         }
         if let Some(title) = title {
             let _ = main.set_title(Some(title.as_str()));
@@ -143,7 +146,6 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
 
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(image("tray-stopped-lost").ok_or("tray image missing")?)
-        .icon_as_template(false)
         .title("\u{2014}")
         .on_tray_icon_event(|tray, event| on_click(tray, &event))
         .build(app)?;

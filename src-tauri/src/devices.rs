@@ -26,7 +26,10 @@ trait InputHost {
 impl InputHost for cpal::Host {
     fn input_names(&self) -> Vec<String> {
         self.input_devices()
-            .map(|it| it.filter_map(|d| d.name().ok()).collect())
+            .map(|it| {
+                it.filter_map(|d| d.description().ok().map(|x| x.name().to_owned()))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 }
