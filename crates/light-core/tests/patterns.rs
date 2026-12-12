@@ -292,6 +292,11 @@ fn for_moment_lists_33_in_table_order() {
     assert_eq!(for_moment(Moment::Rhythm)[0], Pattern::CrossPairs);
     assert_eq!(for_moment(Moment::Calm)[9], Pattern::WhiteEndsSlowly);
     assert_eq!(for_moment(Moment::BuildUp)[4], Pattern::ConvergeThenStrobe);
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn a_pattern_serialises_as_its_camel_case_name() {
     assert_eq!(
         serde_json::to_string(&Pattern::ConvergeThenStrobe).expect("json"),
         r#""convergeThenStrobe""#
@@ -333,6 +338,7 @@ fn every_generated_buildup_step_is_half_a_beat() {
     }
 }
 
+#[cfg(feature = "serde")]
 #[test]
 fn old_buildup_names_read_as_their_replacement() {
     use light_core::library::SeqRef;

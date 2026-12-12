@@ -38,6 +38,9 @@ fn the_lead_floor_holds_and_a_step_due_now_sends_now() {
     assert_eq!(first_deadline(0, 1_000_000, 10_000), Some(980_000));
     assert_eq!(first_deadline(0, 1_000_000, 50_000), Some(950_000));
     assert_eq!(first_deadline(500, 500, 0), Some(500));
+    let mut s = Scheduler::new(3);
+    s.plan(500, 500, 0, &three(10));
+    assert_eq!(s.due(500).len(), 1);
 }
 
 #[test]
