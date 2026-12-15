@@ -51,7 +51,7 @@ App and webview
 - [ ] No type holding a secret derives ts_rs::TS; the wire test proves wire.ts has no `key`, `token`, `secret`, `password` or `user_code`.
 - [ ] MIDI parser accepts only the real-time clock bytes and ignores the rest.
 Rust
-- [ ] `#![forbid(unsafe_code)]` in our crates, except src-tauri (workspace lint `deny`): its one `#[allow(unsafe_code)]` is `mic_access` in `audio.rs`, the AVCaptureDevice microphone status call (`objc2-av-foundation`, macOS only, features `AVCaptureDevice` + `AVMediaFormat`). Any new unsafe needs the same justification; `clippy::unwrap_used` / `expect_used` denied outside tests.
+- [ ] `#![forbid(unsafe_code)]` in our crates, except src-tauri (workspace lint `deny`): its one `#[allow(unsafe_code)]` is `mic_access` in `audio.rs`, the AVCaptureDevice microphone status call (`objc2-av-foundation`, macOS only, features `AVCaptureDevice` + `AVMediaFormat`). `scripts/check-unsafe.sh` (in `just lint`) enforces both. Any new unsafe needs the same justification; `clippy::unwrap_used` / `expect_used` denied outside tests.
 - [ ] Property tests (`proptest`) for every parser: DP 61, MIDI, config, cloud responses.
 macOS
 - [ ] Hardened Runtime + App Sandbox with minimal entitlements (network client, network server for UDP discovery,

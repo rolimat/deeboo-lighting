@@ -32,6 +32,7 @@ lint:
     hadolint docker/Dockerfile
     scripts/check-agent-docs.sh
     scripts/check-toolchain.sh
+    scripts/check-unsafe.sh
     # gitleaks scans nothing (and passes) when git cannot read the repo: fail closed instead.
     git rev-parse --is-inside-work-tree >/dev/null
     gitleaks git --no-banner --redact
