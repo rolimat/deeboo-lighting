@@ -5,11 +5,12 @@ members = ["src-tauri", "crates/light-core", "crates/tuya-cloud", "tools/tuya-lo
 [workspace.package]
 edition = "2024"
 license = "GPL-3.0-only"
-version = "1.0.0"
+version = "1.0.1"
 publish = false
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# Every crate but src-tauri re-forbids it in its root; src-tauri allows one audited call (audio.rs).
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }

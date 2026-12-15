@@ -16,7 +16,10 @@ const GESTURE_MS = 1000;
  * change. The live selection (activeSet/activePalette) is never taken from history: every save
  * carries the selection the app last reported, so undo cannot change the set playing.
  */
-export function useLibrary() {
+export function useLibrary(keys = true) {
+  /** Whether ⌘Z / ⇧⌘Z act: only on tabs where the top bar's undo is enabled. */
+  const keysOn = useRef(keys);
+  keysOn.current = keys;
   const hist = useRef<History<Library> | null>(null);
   const live = useRef<Pick<Library, "activeSet" | "activePalette"> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -39,8 +42,11 @@ export function useLibrary() {
     const sent = rev.current;
     const done = run(h, sent);
     inflight.current = done;
-    await done;
-    if (inflight.current === done) inflight.current = null;
+    try {
+      await done;
+    } finally {
+      if (inflight.current === done) inflight.current = null;
+    }
   }, []);
   const run = async (h: History<Library>, sent: number) => {
     try {
@@ -68,6 +74,7 @@ export function useLibrary() {
       // Nothing newer was edited: the next blur, close, Quit or edit sends it again.
       if (rev.current === sent) dirty.current = true;
       setSave({ state: "error", reason: String(e) });
+      throw e;
     }
   };
 
@@ -76,14 +83,17 @@ export function useLibrary() {
     dirty.current = true;
     setSave({ state: "saving" });
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => void flush(), DEBOUNCE_MS);
+    timer.current = setTimeout(() => void flush().catch(() => {}), DEBOUNCE_MS); // failure shows in `save`
     bump();
   }, [flush]);
 
-  /** Saves an edit still waiting for its 400 ms timer (before a command that replaces the library). */
+  /**
+   * Saves an edit still waiting for its 400 ms timer (before a command that replaces the library).
+   * Rejects when the save fails, so the caller aborts and the edits stay.
+   */
   const flushNow = useCallback(async () => {
     clearTimeout(timer.current);
-    await inflight.current;
+    await inflight.current?.catch(() => {}); // a failed save left `dirty` set: retried just below
     if (dirty.current) await flush();
   }, [flush]);
 
@@ -99,7 +109,7 @@ export function useLibrary() {
       (e) => alive && setSave({ state: "error", reason: String(e) }),
     );
     // An edit still on the 400 ms timer is saved when the window or the component goes away.
-    const onUnload = () => void flushNow();
+    const onUnload = () => void flushNow().catch(() => {});
     window.addEventListener("beforeunload", onUnload);
     // Switching away (the popover, another app) saves too; a no-op when nothing is pending.
     window.addEventListener("blur", onUnload);
@@ -110,7 +120,7 @@ export function useLibrary() {
       window.removeEventListener("beforeunload", onUnload);
       window.removeEventListener("blur", onUnload);
       offFlush();
-      void flushNow();
+      void flushNow().catch(() => {});
     };
   }, [flushNow]);
 
@@ -162,7 +172,7 @@ export function useLibrary() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
+      if (!keysOn.current || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return; // native text undo
       e.preventDefault();
       if (e.shiftKey) redo();

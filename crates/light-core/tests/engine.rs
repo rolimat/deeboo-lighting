@@ -1944,3 +1944,60 @@ fn two_colour_buildups_at_140_bpm_accumulate_no_delay() {
         }
     }
 }
+
+/// Runs a Rhythm show, calls `act` 14 ticks into a beat (second half) and returns the sends after it.
+fn sends_after_mid_beat(act: impl FnOnce(&mut Sim)) -> Vec<(u64, PaintCommand)> {
+    let mut s = sim125();
+    s.start();
+    s.beats_of(2, &mut |_| Some(Rhythm));
+    s.ticks(14, &mut |_| Some(Rhythm));
+    let mark = s.sends.len();
+    act(&mut s);
+    s.beats_of(4, &mut |_| Some(Rhythm));
+    s.sends[mark..].to_vec()
+}
+
+/// A step's first message (the Eraser) goes out exactly LEAD before a beat pulse, never a half pulse.
+fn assert_steps_start_on_beats(sends: &[(u64, PaintCommand)]) {
+    let erasers: Vec<u64> = sends
+        .iter()
+        .filter(|(_, c)| matches!(c, PaintCommand::Eraser { .. }))
+        .map(|(t, _)| (t + LEAD - T0) % 480_000)
+        .collect();
+    assert!(erasers.len() > 2);
+    assert!(erasers.iter().all(|r| *r == 0), "{erasers:?}");
+}
+
+#[test]
+fn a_preview_none_with_no_preview_does_not_move_the_steps() {
+    let base = sends_after_mid_beat(|_| {});
+    let closed = sends_after_mid_beat(|s| {
+        let out = s.e.set_preview(s.now, None);
+        s.record(s.now, out);
+    });
+    assert!(base.len() > 2);
+    assert_eq!(closed, base);
+}
+
+#[test]
+fn ending_a_preview_in_the_second_half_of_a_beat_keeps_steps_on_beats() {
+    let ended = sends_after_mid_beat(|s| {
+        let out = s.e.set_preview(s.now, Some(preview_pair()));
+        s.record(s.now, out);
+        let out = s.e.set_preview(s.now, None);
+        s.record(s.now, out);
+    });
+    // Every Rhythm step change is sent LEAD before a beat pulse, never before a half pulse.
+    assert_steps_start_on_beats(&ended);
+}
+
+#[test]
+fn calibration_toggle_in_the_second_half_of_a_beat_keeps_steps_on_beats() {
+    let toggled = sends_after_mid_beat(|s| {
+        let out = s.e.calibrate(s.now, true);
+        s.record(s.now, out);
+        let out = s.e.calibrate(s.now, false);
+        s.record(s.now, out);
+    });
+    assert_steps_start_on_beats(&toggled);
+}

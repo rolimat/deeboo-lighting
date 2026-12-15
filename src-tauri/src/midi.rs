@@ -83,12 +83,41 @@ pub fn notify_if_changed(
     }
 }
 
+/// The watcher's state: one `last` listing shared by the launch listing and every later
+/// notification, so a source present at launch is compared against on its first removal.
+#[cfg(any(target_os = "macos", test))]
+pub struct SourceWatch<P> {
+    provider: P,
+    last: std::sync::Mutex<Vec<(String, u64)>>,
+    tx: SyncSender<Input>,
+}
+
+#[cfg(any(target_os = "macos", test))]
+impl<P: EndpointProvider> SourceWatch<P> {
+    pub fn new(provider: P, tx: SyncSender<Input>) -> Self {
+        Self {
+            provider,
+            last: std::sync::Mutex::new(Vec::new()),
+            tx,
+        }
+    }
+
+    pub fn notify(&self) {
+        let mut last = self
+            .last
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        notify_if_changed(&self.provider, &mut last, &self.tx);
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod watcher {
-    use super::{EndpointProvider, VIRTUAL_PORT, notify_if_changed};
+    use super::{EndpointProvider, SourceWatch, VIRTUAL_PORT};
     use crate::runtime::Input;
     use coremidi::{Client, Notification, Sources};
     use std::hash::{DefaultHasher, Hash, Hasher};
+    use std::sync::Arc;
     use std::sync::mpsc::SyncSender;
 
     struct CoreMidi;
@@ -115,8 +144,8 @@ mod watcher {
         let spawned = std::thread::Builder::new()
             .name("midi-watch".into())
             .spawn(move || {
-                let mut last = Vec::new();
-                let tx2 = tx.clone();
+                let watch = Arc::new(SourceWatch::new(CoreMidi, tx));
+                let in_closure = Arc::clone(&watch);
                 let client = Client::new_with_notifications(
                     "Deeboo Lighting watch",
                     move |n: &Notification| {
@@ -126,7 +155,7 @@ mod watcher {
                                 | Notification::ObjectRemoved(_)
                                 | Notification::SetupChanged
                         ) {
-                            notify_if_changed(&CoreMidi, &mut last, &tx2);
+                            in_closure.notify();
                         }
                     },
                 );
@@ -135,7 +164,7 @@ mod watcher {
                     return;
                 };
                 // The first list, for sources that exist at launch.
-                notify_if_changed(&CoreMidi, &mut Vec::new(), &tx);
+                watch.notify();
                 core_foundation::runloop::CFRunLoop::run_current();
             });
         if let Err(e) = spawned {
@@ -365,6 +394,20 @@ mod tests {
         p.0.borrow_mut().push(("B".into(), 2));
         notify_if_changed(&p, &mut last, &tx);
         assert_eq!(lists(&rx), [["A"].as_slice(), ["A", "B"].as_slice()]);
+    }
+
+    #[test]
+    fn a_source_removed_after_the_launch_listing_is_reported() {
+        let (tx, rx) = sync_channel(8);
+        let p = Fake(std::cell::RefCell::new(listing(&[("Deck", 1)])));
+        let watch = SourceWatch::new(p, tx);
+        watch.notify(); // the launch listing, as the watcher thread does
+        watch.provider.0.borrow_mut().clear();
+        watch.notify();
+        assert_eq!(lists(&rx), [["Deck"].as_slice(), [].as_slice()]);
+        *watch.provider.0.borrow_mut() = listing(&[("Deck", 2)]);
+        watch.notify();
+        assert_eq!(lists(&rx), [["Deck"].as_slice()]);
     }
 
     #[test]

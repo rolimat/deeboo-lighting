@@ -387,6 +387,10 @@ impl Engine {
         {
             return Vec::new();
         }
+        if preview.is_none() && self.preview.is_none() {
+            // Nothing changes (the editor closing): a restart would move the steps off the beat.
+            return self.sched.due(now_us);
+        }
         self.preview = preview.map(|(palette, seq)| Preview { palette, seq });
         self.free_at = None;
         self.playing = None;
@@ -647,6 +651,10 @@ impl Engine {
                 pos
             };
             self.rotate(moment, at_pos, entered, dropped, bar);
+        }
+        // A restart between pulses waits for the half pulse: step 0 must be shown on a beat.
+        if !pos.half && !start && self.playing.is_none() {
+            return;
         }
         // Beat 1 cannot be announced: its step goes out now and the next position is counted too.
         // shortcut: a half-beat first step is skipped on Start; only a forced Build-up has one.

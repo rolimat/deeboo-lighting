@@ -1001,7 +1001,17 @@ impl MomentDetector {
         self.quiet_run = if quiet { self.quiet_run + 1 } else { 0 };
 
         let full = kd >= -p.back_db && hd >= -p.near_db && sd >= -p.sub_back_db;
-        let rise_kick = n >= 4 && kick_db - min_of(&self.kick_prev) >= p.jump_db;
+        // A groove Build-up's kick may duck only `groove_buildup_kick_db`: a rise that big back to full is its
+        // drop. Only there: a Build-up from Calm has no kick, and a kick roll in it is not a drop.
+        // `cause` is the entry cause while in Build-up (both causes enter it only on `groove_up` beats).
+        let groove_buildup = self.moment == Moment::BuildUp
+            && matches!(self.cause, Some(Cause::Groove | Cause::PhraseStart));
+        let kick_jump = if groove_buildup {
+            p.jump_db.min(p.groove_buildup_kick_db)
+        } else {
+            p.jump_db
+        };
+        let rise_kick = n >= 4 && kick_db - min_of(&self.kick_prev) >= kick_jump;
         let rise_high = n >= 4 && high_db - min_of(&self.high_prev[12..]) >= p.jump_db;
         if full {
             self.full_run += 1;
@@ -1016,7 +1026,10 @@ impl MomentDetector {
         shift(&mut self.kick_def, kd);
         shift(&mut self.high_def, hd);
         self.beats = n.saturating_add(1);
+        let groove_up = kd <= -p.groove_buildup_kick_db && hd >= p.groove_buildup_high_db;
+        // A Build-up's own texture (kick ducked, highs up) can sit near the references: not a return.
         let near = self.beats >= 4
+            && !(groove_up && self.moment == Moment::BuildUp)
             && mean(&self.kick_def) >= -p.near_db
             && mean(&self.high_def) >= -p.near_db
             && sd >= -p.sub_back_db;
@@ -1040,7 +1053,6 @@ impl MomentDetector {
             && self.high4_hist.is_full()
             && g.approach_above_db >= g.approach_need_above_db
             && g.approach_rise_db >= g.approach_need_rise_db;
-        let groove_up = kd <= -p.groove_buildup_kick_db && hd >= p.groove_buildup_high_db;
         self.groove_run = if groove_up { self.groove_run + 1 } else { 0 };
 
         // A full beat with a kick jump on a bar's beat 1 is already the drop (`full_run >= 1` holds
@@ -2003,6 +2015,89 @@ mod tests {
         assert_eq!(m[66], Moment::Calm, "{m:?}");
         assert!(m[66..83].iter().all(|&m| m == Moment::Calm), "{m:?}");
         assert_eq!(m[83], Moment::BuildUp, "{m:?}");
+    }
+
+    /// Kick and sub at `gain` with hats 10 dB up for beats 40..72, then the full groove (the drop at 72).
+    fn shallow_duck_then_drop(gain: f32) -> Vec<Moment> {
+        let lens = beats(128.0, 88);
+        let duck = |k: usize| (40..72).contains(&k);
+        let sig = synth_sub(
+            &lens,
+            |k| if duck(k) { gain } else { 1.0 },
+            80.0,
+            |k| if duck(k) { gain } else { 1.0 },
+            |k| if duck(k) { 10.0 } else { 0.0 },
+        );
+        moments(&drive(&sig, &lens))
+    }
+
+    #[test]
+    fn a_shallow_kick_duck_holds_the_buildup_until_the_drop() {
+        // About 7 and 9 dB down: a Build-up, but within `near_db` and short of a 10 dB `jump_db` on return.
+        for gain in [0.45, 0.355] {
+            let m = shallow_duck_then_drop(gain);
+            assert!(
+                m[42..72].iter().all(|&m| m == Moment::BuildUp),
+                "gain {gain}: {m:?}"
+            );
+            assert_eq!(m[73], Moment::Rhythm, "gain {gain}: {m:?}");
+        }
+    }
+
+    #[test]
+    fn a_kick_roll_in_a_riser_buildup_is_not_the_drop() {
+        // Break from 32 with risers (Build-up from Calm); a kick roll climbs 2 dB per beat from -14 dB at 52 to
+        // -2 dB at 58 (8 dB within 4 beats: short of `jump_db`), one silent beat, then the drop at 60.
+        let lens = beats(128.0, 72);
+        let kick = |k: usize| match k {
+            32..=51 | 59 => 0.0,
+            52..=58 => 10_f32.powf((-14.0 + 2.0 * (k - 52) as f32) / 20.0),
+            _ => 1.0,
+        };
+        let sig = synth_gain(
+            &lens,
+            kick,
+            |_| true,
+            |k| {
+                if k < 60 { ramp(k.min(51)) } else { 0.0 }
+            },
+        );
+        let m = moments(&drive(&sig, &lens));
+        assert_eq!(m[51], Moment::BuildUp, "{m:?}");
+        assert!(m[51..60].iter().all(|&m| m == Moment::BuildUp), "{m:?}");
+        assert_eq!(m[61], Moment::Rhythm, "{m:?}");
+    }
+
+    #[test]
+    fn a_buildup_that_fades_back_into_the_groove_ends_by_slow_return() {
+        // Kick and sub 9 dB down with hats up from 40; from 56 the hats are back and the kick and sub climb
+        // 1 dB per beat (never a 6 dB jump within 4 beats) to full at 65.
+        let lens = beats(128.0, 120);
+        let db = |k: usize| match k {
+            40..=55 => -9.0,
+            56..=64 => -9.0 + (k - 55) as f32,
+            _ => 0.0,
+        };
+        let gain = move |k: usize| 10_f32.powf(db(k) / 20.0);
+        let sig = synth_sub(&lens, gain, 80.0, gain, |k| {
+            if (40..56).contains(&k) { 10.0 } else { 0.0 }
+        });
+        let m = moments(&drive(&sig, &lens));
+        assert_eq!(m[42], Moment::BuildUp, "{m:?}");
+        let back = m[42..]
+            .iter()
+            .position(|&m| m != Moment::BuildUp)
+            .map(|i| i + 42);
+        assert!(back.is_some_and(|b| b < 100), "{back:?}: {m:?}");
+        assert_eq!(m[back.unwrap()], Moment::Rhythm, "{m:?}");
+        let cause = cause_into(
+            &sig,
+            &lens,
+            DetectorParams::default(),
+            |_| None,
+            Moment::Rhythm,
+        );
+        assert_eq!(cause, Some(Cause::SlowReturn));
     }
 
     #[test]

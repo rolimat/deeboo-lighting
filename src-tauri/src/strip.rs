@@ -24,6 +24,8 @@ const VERIFY_WINDOW: Duration = Duration::from_secs(3);
 const DISCOVERY_WINDOW: Duration = Duration::from_secs(30);
 
 /// Automatic redials after a drop or a resume, and the wait before each.
+/// A link that dropped while idle after at least this long was healthy, not flapping.
+const MIN_UPTIME: Duration = Duration::from_secs(10);
 const REDIAL_BACKOFF: [Duration; 5] = [
     Duration::from_millis(500),
     Duration::from_secs(1),
@@ -619,6 +621,10 @@ impl<P: Painter + Sync> Painter for Spaced<P> {
         self.inner.paint(segments, cmd).await
     }
 
+    fn dropped(&self) -> impl Future<Output = ()> + Send {
+        self.inner.dropped()
+    }
+
     fn address(&self) -> Option<Ipv4Addr> {
         self.inner.address()
     }
@@ -632,6 +638,11 @@ pub trait Painter {
         cmd: &PaintCommand,
     ) -> impl Future<Output = Result<(), StripError>> + Send;
 
+    /// Resolves once the link is down; never for a painter that cannot tell.
+    fn dropped(&self) -> impl Future<Output = ()> + Send {
+        std::future::pending()
+    }
+
     /// Where the strip was reached, if it can say.
     fn address(&self) -> Option<Ipv4Addr> {
         None
@@ -639,6 +650,12 @@ pub trait Painter {
 }
 
 impl Painter for Strip {
+    async fn dropped(&self) {
+        let mut up = self.device.watch_connected();
+        // Err means the device is gone, which is a drop too.
+        up.wait_for(|c| !*c).await.ok();
+    }
+
     fn paint(
         &self,
         segments: u8,
@@ -725,6 +742,7 @@ pub async fn run<P, Fut>(
     // Connections made since the last successful paint; a strip that connects and then drops
     // at once must not refill the redial budget.
     let mut unproven = 0_usize;
+    let mut up_since = tokio::time::Instant::now();
     'connect: loop {
         // Paused: no connection and no reports; only a new config (kept) or the resume matter.
         while paused {
@@ -832,6 +850,7 @@ pub async fn run<P, Fut>(
                     painter = Some(p);
                     retries = 0;
                     unproven += 1;
+                    up_since = tokio::time::Instant::now();
                     report(connected_status(&c));
                 }
                 Ok(Err(e)) => {
@@ -845,7 +864,28 @@ pub async fn run<P, Fut>(
         }
         // Wait for the next message; while there is no painter only `Connect` matters.
         loop {
-            let Some(msg) = rx.recv().await else { return };
+            let msg = tokio::select! {
+                m = rx.recv() => m,
+                // A link that drops while nothing is painted is still noticed.
+                () = async {
+                    match &painter {
+                        Some(p) => p.dropped().await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    log::warn!("strip link dropped");
+                    painter = None;
+                    if up_since.elapsed() >= MIN_UPTIME {
+                        unproven = 0; // held while idle: not a strip that fails paints
+                    }
+                    if !redial_after_drop(&mut retries, unproven) {
+                        report(status_of(&StripError::Send));
+                        continue;
+                    }
+                    continue 'connect;
+                }
+            };
+            let Some(msg) = msg else { return };
             match (&painter, msg) {
                 (_, StripMsg::Configure(new)) => {
                     cfg = Some(Arc::new(new));
@@ -1019,6 +1059,92 @@ mod tests {
         assert_eq!(d.len(), 3);
         assert!(d.iter().all(|(k, _)| k == "0123456789abcdef"));
         assert_eq!(d[2].1.load(Ordering::SeqCst), 1, "painted again");
+    }
+
+    /// Paints fine; notifying its `Notify` is the link dropping on its own.
+    struct Dropping(Arc<tokio::sync::Notify>);
+
+    impl Painter for Dropping {
+        fn paint(
+            &self,
+            _: u8,
+            _: &PaintCommand,
+        ) -> impl Future<Output = Result<(), StripError>> + Send {
+            std::future::ready(Ok(()))
+        }
+
+        async fn dropped(&self) {
+            self.0.notified().await;
+        }
+    }
+
+    #[test]
+    fn a_drop_with_no_paint_going_out_redials() {
+        let drops: Arc<Mutex<Vec<Arc<tokio::sync::Notify>>>> = Arc::default();
+        let d = Arc::clone(&drops);
+        let r = drive_task_of(
+            Some(cfg("dj", None)),
+            move |_| {
+                let n = Arc::new(tokio::sync::Notify::new());
+                d.lock().unwrap().push(Arc::clone(&n));
+                Box::pin(async { Ok(Dropping(n)) })
+            },
+            async |_, _| {
+                settle().await;
+                drops.lock().unwrap()[0].notify_one(); // no Paint queued
+                a_while().await;
+            },
+        );
+        assert_eq!(
+            r,
+            vec![
+                StripStatus::Connecting,
+                connected10(),
+                StripStatus::Connecting,
+                connected10()
+            ]
+        );
+    }
+
+    #[test]
+    fn repeated_idle_drops_never_give_up() {
+        let drops: Arc<Mutex<Vec<Arc<tokio::sync::Notify>>>> = Arc::default();
+        let d = Arc::clone(&drops);
+        let r = drive_task_of(
+            Some(cfg("dj", None)),
+            move |_| {
+                let n = Arc::new(tokio::sync::Notify::new());
+                d.lock().unwrap().push(Arc::clone(&n));
+                Box::pin(async { Ok(Dropping(n)) })
+            },
+            async |_, _| {
+                for i in 0..8 {
+                    tokio::time::sleep(MIN_UPTIME + Duration::from_secs(1)).await;
+                    drops.lock().unwrap()[i].notify_one(); // idle: no paint in between
+                    a_while().await;
+                }
+            },
+        );
+        assert!(!r.contains(&StripStatus::Error), "{r:?}");
+        assert_eq!(r.last(), Some(&connected10()));
+    }
+
+    #[test]
+    fn drops_right_after_each_connect_give_up() {
+        let drops: Arc<Mutex<Vec<Arc<tokio::sync::Notify>>>> = Arc::default();
+        let d = Arc::clone(&drops);
+        let r = drive_task_of(
+            Some(cfg("dj", None)),
+            move |_| {
+                let n = Arc::new(tokio::sync::Notify::new());
+                n.notify_one(); // down as soon as it is up
+                d.lock().unwrap().push(Arc::clone(&n));
+                Box::pin(async { Ok(Dropping(n)) })
+            },
+            async |_, _| a_while().await,
+        );
+        assert_eq!(r.last(), Some(&StripStatus::Error), "{r:?}");
+        assert_eq!(drops.lock().unwrap().len(), 6, "1 + 5 redials, then stop");
     }
 
     #[test]
@@ -1201,10 +1327,7 @@ mod tests {
         }
 
         fn reachable(&self, ip: Ipv4Addr) -> impl Future<Output = bool> + Send {
-            self.probed
-                .lock()
-                .map(|mut p| p.push(ip))
-                .unwrap_or_default();
+            self.probed.lock().map_or_default(|mut p| p.push(ip));
             std::future::ready(self.reachable)
         }
     }
@@ -1340,8 +1463,7 @@ mod tests {
             let r = bytes.map(|b| {
                 self.0
                     .lock()
-                    .map(|mut v| v.push((tokio::time::Instant::now(), b)))
-                    .unwrap_or_default();
+                    .map_or_default(|mut v| v.push((tokio::time::Instant::now(), b)));
             });
             std::future::ready(r)
         }
@@ -1647,12 +1769,23 @@ mod tests {
             -> std::pin::Pin<Box<dyn Future<Output = Result<Fake, StripError>> + Send>>,
         script: impl AsyncFnOnce(&tokio::sync::mpsc::UnboundedSender<StripMsg>, &Reports),
     ) -> Vec<StripStatus> {
+        drive_task_of(initial, connect, script)
+    }
+
+    fn drive_task_of<P: Painter + Sync>(
+        initial: Option<StripConfig>,
+        connect: impl FnMut(
+            Arc<StripConfig>,
+        )
+            -> std::pin::Pin<Box<dyn Future<Output = Result<P, StripError>> + Send>>,
+        script: impl AsyncFnOnce(&tokio::sync::mpsc::UnboundedSender<StripMsg>, &Reports),
+    ) -> Vec<StripStatus> {
         let log: Reports = Arc::default();
         let l = Arc::clone(&log);
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         paused(async {
             let task = run(initial, connect, rx, move |s| {
-                l.lock().map(|mut v| v.push(s)).unwrap_or_default();
+                l.lock().map_or_default(|mut v| v.push(s));
             });
             let feed = async {
                 script(&tx, &log).await;
@@ -1660,7 +1793,7 @@ mod tests {
             };
             tokio::join!(task, feed);
         });
-        log.lock().map(|l| l.clone()).unwrap_or_default()
+        log.lock().map_or_default(|l| l.clone())
     }
 
     fn ok_fake(
@@ -1899,18 +2032,12 @@ mod tests {
         }
 
         fn close(&self, conn: Ipv4Addr) -> impl Future<Output = ()> + Send {
-            self.closed
-                .lock()
-                .map(|mut d| d.push(conn))
-                .unwrap_or_default();
+            self.closed.lock().map_or_default(|mut d| d.push(conn));
             std::future::ready(())
         }
 
         fn remember(&self, _: &StripConfig, ip: Ipv4Addr) {
-            self.saved
-                .lock()
-                .map(|mut d| d.push(ip))
-                .unwrap_or_default();
+            self.saved.lock().map_or_default(|mut d| d.push(ip));
         }
 
         fn dial(
@@ -1919,10 +2046,7 @@ mod tests {
             ip: Ipv4Addr,
             _: Option<Version>,
         ) -> impl Future<Output = Result<Ipv4Addr, StripError>> + Send {
-            self.dials
-                .lock()
-                .map(|mut d| d.push(ip))
-                .unwrap_or_default();
+            self.dials.lock().map_or_default(|mut d| d.push(ip));
             std::future::ready(if self.reject.contains(&ip) {
                 Err(StripError::Auth)
             } else {

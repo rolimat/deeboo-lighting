@@ -15,7 +15,7 @@ Spec §10: [docs/superpowers/specs/2026-11-06-deeboo-lighting-design.md](../../.
 | Recipe | Does |
 |---|---|
 | `just fmt` / `fmt-check` | `cargo fmt`; UI Prettier when `ui/package.json` exists |
-| `just lint` | clippy `-D warnings`, `cargo deny`, hadolint, gitleaks, `scripts/check-agent-docs.sh`, UI eslint + typecheck |
+| `just lint` | clippy `-D warnings`, `cargo deny`, hadolint, gitleaks, `scripts/check-agent-docs.sh`, `scripts/check-toolchain.sh`, `scripts/check-unsafe.sh`, UI eslint + typecheck |
 | `just test` | `cargo test --workspace`; Vitest when `ui/package.json` exists |
 | `just precommit` (`check`) | gitleaks on staged changes, then fmt-check + lint + test |
 | `just perf-core` | release-mode perf budget test (10 min of audio in < 3 s); CI Linux job runs it |

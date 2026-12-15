@@ -20,8 +20,9 @@ const piece = (x: number) => ({ x, y: 0, angle: 0 as const, len: 1 as const });
 const f = useFake(api, () => ({ library: lib0 }));
 
 let h: ReturnType<typeof useLibrary>;
+let keys = true;
 function Probe() {
-  h = useLibrary();
+  h = useLibrary(keys);
   return null;
 }
 const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
@@ -40,6 +41,7 @@ afterEach(async () => {
   stopAnswering();
   await act(async () => roots.forEach((r) => render(null, r)));
   roots = [];
+  keys = true;
   vi.useRealTimers();
 });
 
@@ -119,7 +121,9 @@ it("undo_after_a_save_resends_saved_ids_not_temporary_ones", async () => {
     suave: { h: 0, s: 0, v: 0 },
   };
   f.fake.state.library = { ...lib0, palettes: [[1, pal]] };
-  await act(async () => render(<Probe />, document.createElement("div")));
+  const second = document.createElement("div");
+  roots.push(second); // unmounted in afterEach: a leaked hook would keep its key listener
+  await act(async () => render(<Probe />, second));
   await tick(0);
   await act(async () => h.edit((l) => ({ ...l, palettes: [...l.palettes, [1_000_001, pal]] })));
   await act(async () => h.edit((l) => ({ ...l, shape: { pieces: [piece(1)] } })));
@@ -260,4 +264,18 @@ it("a_failed_save_is_retried_by_the_next_flush", async () => {
   expect(f.fake.calls("save_library")).toHaveLength(2);
   expect(f.fake.calls("save_library")[1]?.library.shape.pieces).toHaveLength(1);
   expect(h.save.state).toBe("saved");
+});
+
+it("cmd_z_does_nothing_when_the_tab_has_no_undo", async () => {
+  await act(async () => addPiece(1)());
+  keys = false; // the Setup tab: undo is disabled in the top bar
+  await act(async () => render(<Probe />, roots[0] as HTMLElement));
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true }));
+  });
+  expect(h.lib?.shape.pieces).toHaveLength(1);
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "z", metaKey: true, shiftKey: true }));
+  });
+  expect(h.canRedo).toBe(false);
 });

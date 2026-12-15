@@ -1,6 +1,7 @@
 //! Generates the menu bar PNGs (18 px tall, @1x and @2x): the fixed 6-segment LED glyph, with the
 //! moment icon (and an "F" badge when forced) beside it. Output is committed:
 //! `cargo run -p tray-frames [dir]` (default `src-tauri/icons/tray`). Deterministic.
+#![forbid(unsafe_code)]
 
 use std::path::Path;
 

@@ -1,4 +1,5 @@
 //! Smart Life cloud client pieces (QR login, device list). Transport-agnostic: callers pass a `Transport`.
+#![forbid(unsafe_code)]
 
 mod crypto;
 mod login;

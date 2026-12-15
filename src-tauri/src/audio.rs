@@ -47,6 +47,44 @@ fn check_rate(rate: u32) -> Result<u32, AudioError> {
     }
 }
 
+/// The system's microphone authorization for this app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only macOS reads the real status
+enum MicAccess {
+    NotDetermined,
+    Restricted,
+    Denied,
+    Authorized,
+}
+
+/// Denied or restricted access delivers silence without any error, so it must stop the open.
+fn check_mic(access: MicAccess) -> Result<(), AudioError> {
+    match access {
+        MicAccess::Denied | MicAccess::Restricted => Err(AudioError::Denied),
+        MicAccess::NotDetermined | MicAccess::Authorized => Ok(()),
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)] // the only unsafe in the app: objc2 marks every Objective-C call unsafe
+fn mic_access() -> MicAccess {
+    use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaTypeAudio};
+    // SAFETY: reads the system constant, then a class method that only returns the status for it.
+    let status = unsafe { AVMediaTypeAudio }
+        .map(|audio| unsafe { AVCaptureDevice::authorizationStatusForMediaType(audio) });
+    match status {
+        Some(AVAuthorizationStatus::Denied) => MicAccess::Denied,
+        Some(AVAuthorizationStatus::Restricted) => MicAccess::Restricted,
+        Some(AVAuthorizationStatus::NotDetermined) | None => MicAccess::NotDetermined,
+        Some(_) => MicAccess::Authorized,
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn mic_access() -> MicAccess {
+    MicAccess::Authorized
+}
+
 /// Averages each interleaved frame to one sample and pushes it; stops when the ring is full.
 /// Returns how many samples were pushed. Real-time safe.
 #[allow(clippy::cast_precision_loss)] // channel counts are tiny
@@ -80,6 +118,8 @@ impl Capture {
     /// # Errors
     /// See [`AudioError`].
     pub fn open(device: Option<&str>) -> Result<(Capture, Consumer<f32>, u32), AudioError> {
+        // Checked on every open (each play), so a change in System Settings is picked up next time.
+        check_mic(mic_access())?;
         let host = cpal::default_host();
         let dev = match device {
             Some(n) => host
@@ -114,7 +154,7 @@ impl Capture {
                 None,
             )
             .map_err(|_| AudioError::Stream)?;
-        stream.play().map_err(|_| AudioError::Denied)?;
+        stream.play().map_err(|_| AudioError::Stream)?;
         let name = dev
             .description()
             .map_or_else(|_| "Audio input".into(), |d| d.name().to_owned());
@@ -318,6 +358,16 @@ mod tests {
 
     #[global_allocator]
     static A: AllocDisabler = AllocDisabler;
+
+    #[test]
+    fn mic_denied_and_restricted_are_denied_the_rest_may_open() {
+        use MicAccess::*;
+        assert_eq!(check_mic(Denied), Err(AudioError::Denied));
+        assert_eq!(check_mic(Restricted), Err(AudioError::Denied));
+        // NotDetermined: opening the stream is what makes macOS show its prompt.
+        assert_eq!(check_mic(NotDetermined), Ok(()));
+        assert_eq!(check_mic(Authorized), Ok(()));
+    }
 
     #[test]
     fn downmix_averages_channels() {

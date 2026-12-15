@@ -2,6 +2,7 @@
 //!
 //! `.dev` is resolved from the workspace root baked in at build time (`CARGO_MANIFEST_DIR/../..`),
 //! so run it from the checkout it was built in (`just tuya-login`).
+#![forbid(unsafe_code)]
 
 mod secret_file;
 
