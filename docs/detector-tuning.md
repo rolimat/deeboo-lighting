@@ -37,7 +37,7 @@ A *deficit* is a beat's level minus its reference.
 | Calm to Build-up: three rising bars (A2; replaced by B1, see below) | `buildup_rise_db` 4 (removed) | Risers climb for several bars; a fill rises for one. |
 | Rhythm to Build-up: kick ducked, highs up, 2 beats | `groove_buildup_kick_db` 6, `groove_buildup_high_db` 8 | Build-ups that start inside the groove: kick pulls back while the hats open. |
 | Build-up to Calm: highs fall back without a drop | `collapse_db` 8 | The riser was abandoned. |
-| Build-up to Rhythm: same drop rule, exempt from `min_state_beats`; the kick jump is `groove_buildup_kick_db` 6 (not `jump_db`) and there is no slow return | `buildup_max_beats` off (removed in B1) | A drop must be immediate; timeouts cost more than they saved. A Build-up's kick may duck only 6-10 dB: it stays near its reference, and its return to full is the drop. |
+| Build-up to Rhythm: same drop rule, exempt from `min_state_beats`; the kick jump is `groove_buildup_kick_db` 6 (not `jump_db`), and Build-up beats (kick ducked, highs up) do not count for the slow return | `buildup_max_beats` off (removed in B1) | A drop must be immediate; timeouts cost more than they saved. A Build-up's kick may duck only 6-10 dB: it stays near its reference, and its return to full is the drop. A Build-up that fades back into the groove still ends by the slow return. |
 | No change within 4 beats of the last one (a quick move on a phrase's beat 1 and its beat-2 confirm/undo are exempt, see Clock positions) | `min_state_beats` 4 | Avoids flicker. |
 
 The editor's Detection panel stores `calm_kick_db` (8-30), `calm_high_db` (6-24) and `riser_db` (2-15) in

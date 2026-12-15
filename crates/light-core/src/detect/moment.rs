@@ -791,10 +791,7 @@ impl MomentDetector {
             Some(Cause::KickDrop)
         } else if self.jump_high && self.full_run >= p.hats_after_full {
             Some(Cause::HatsDrop)
-        } else if (!self.soft
-            // A Build-up, like a soft Calm, can sit near the references without a drop.
-            && self.moment != Moment::BuildUp
-            && self.near_run >= p.slow_return_beats)
+        } else if (!self.soft && self.near_run >= p.slow_return_beats)
             || (self.soft && self.full_run >= p.rhythm_after_full)
         {
             Some(Cause::SlowReturn)
@@ -1025,7 +1022,10 @@ impl MomentDetector {
         shift(&mut self.kick_def, kd);
         shift(&mut self.high_def, hd);
         self.beats = n.saturating_add(1);
+        let groove_up = kd <= -p.groove_buildup_kick_db && hd >= p.groove_buildup_high_db;
+        // A Build-up's own texture (kick ducked, highs up) can sit near the references: not a return.
         let near = self.beats >= 4
+            && !(groove_up && self.moment == Moment::BuildUp)
             && mean(&self.kick_def) >= -p.near_db
             && mean(&self.high_def) >= -p.near_db
             && sd >= -p.sub_back_db;
@@ -1049,7 +1049,6 @@ impl MomentDetector {
             && self.high4_hist.is_full()
             && g.approach_above_db >= g.approach_need_above_db
             && g.approach_rise_db >= g.approach_need_rise_db;
-        let groove_up = kd <= -p.groove_buildup_kick_db && hd >= p.groove_buildup_high_db;
         self.groove_run = if groove_up { self.groove_run + 1 } else { 0 };
 
         // A full beat with a kick jump on a bar's beat 1 is already the drop (`full_run >= 1` holds
@@ -2039,6 +2038,38 @@ mod tests {
             );
             assert_eq!(m[73], Moment::Rhythm, "gain {gain}: {m:?}");
         }
+    }
+
+    #[test]
+    fn a_buildup_that_fades_back_into_the_groove_ends_by_slow_return() {
+        // Kick and sub 9 dB down with hats up from 40; from 56 the hats are back and the kick and sub climb
+        // 1 dB per beat (never a 6 dB jump within 4 beats) to full at 65.
+        let lens = beats(128.0, 120);
+        let db = |k: usize| match k {
+            40..=55 => -9.0,
+            56..=64 => -9.0 + (k - 55) as f32,
+            _ => 0.0,
+        };
+        let gain = move |k: usize| 10_f32.powf(db(k) / 20.0);
+        let sig = synth_sub(&lens, gain, 80.0, gain, |k| {
+            if (40..56).contains(&k) { 10.0 } else { 0.0 }
+        });
+        let m = moments(&drive(&sig, &lens));
+        assert_eq!(m[42], Moment::BuildUp, "{m:?}");
+        let back = m[42..]
+            .iter()
+            .position(|&m| m != Moment::BuildUp)
+            .map(|i| i + 42);
+        assert!(back.is_some_and(|b| b < 100), "{back:?}: {m:?}");
+        assert_eq!(m[back.unwrap()], Moment::Rhythm, "{m:?}");
+        let cause = cause_into(
+            &sig,
+            &lens,
+            DetectorParams::default(),
+            |_| None,
+            Moment::Rhythm,
+        );
+        assert_eq!(cause, Some(Cause::SlowReturn));
     }
 
     #[test]
