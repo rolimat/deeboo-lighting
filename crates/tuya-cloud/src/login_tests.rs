@@ -63,8 +63,7 @@ fn raw_encdata(req: &HttpRequest) -> String {
         Method::Get => req
             .url
             .split_once("?encdata=")
-            .map(|(_, e)| pct_decode(e))
-            .unwrap_or_default(),
+            .map_or_default(|(_, e)| pct_decode(e)),
         Method::Post => {
             let v: serde_json::Value = serde_json::from_str(req.body.as_ref().unwrap()).unwrap();
             v["encdata"].as_str().unwrap().to_owned()

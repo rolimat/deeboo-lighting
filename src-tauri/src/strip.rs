@@ -1279,10 +1279,7 @@ mod tests {
         }
 
         fn reachable(&self, ip: Ipv4Addr) -> impl Future<Output = bool> + Send {
-            self.probed
-                .lock()
-                .map(|mut p| p.push(ip))
-                .unwrap_or_default();
+            self.probed.lock().map_or_default(|mut p| p.push(ip));
             std::future::ready(self.reachable)
         }
     }
@@ -1418,8 +1415,7 @@ mod tests {
             let r = bytes.map(|b| {
                 self.0
                     .lock()
-                    .map(|mut v| v.push((tokio::time::Instant::now(), b)))
-                    .unwrap_or_default();
+                    .map_or_default(|mut v| v.push((tokio::time::Instant::now(), b)));
             });
             std::future::ready(r)
         }
@@ -1741,7 +1737,7 @@ mod tests {
         let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
         paused(async {
             let task = run(initial, connect, rx, move |s| {
-                l.lock().map(|mut v| v.push(s)).unwrap_or_default();
+                l.lock().map_or_default(|mut v| v.push(s));
             });
             let feed = async {
                 script(&tx, &log).await;
@@ -1749,7 +1745,7 @@ mod tests {
             };
             tokio::join!(task, feed);
         });
-        log.lock().map(|l| l.clone()).unwrap_or_default()
+        log.lock().map_or_default(|l| l.clone())
     }
 
     fn ok_fake(
@@ -1988,18 +1984,12 @@ mod tests {
         }
 
         fn close(&self, conn: Ipv4Addr) -> impl Future<Output = ()> + Send {
-            self.closed
-                .lock()
-                .map(|mut d| d.push(conn))
-                .unwrap_or_default();
+            self.closed.lock().map_or_default(|mut d| d.push(conn));
             std::future::ready(())
         }
 
         fn remember(&self, _: &StripConfig, ip: Ipv4Addr) {
-            self.saved
-                .lock()
-                .map(|mut d| d.push(ip))
-                .unwrap_or_default();
+            self.saved.lock().map_or_default(|mut d| d.push(ip));
         }
 
         fn dial(
@@ -2008,10 +1998,7 @@ mod tests {
             ip: Ipv4Addr,
             _: Option<Version>,
         ) -> impl Future<Output = Result<Ipv4Addr, StripError>> + Send {
-            self.dials
-                .lock()
-                .map(|mut d| d.push(ip))
-                .unwrap_or_default();
+            self.dials.lock().map_or_default(|mut d| d.push(ip));
             std::future::ready(if self.reject.contains(&ip) {
                 Err(StripError::Auth)
             } else {
