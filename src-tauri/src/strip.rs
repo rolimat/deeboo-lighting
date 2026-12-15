@@ -871,6 +871,7 @@ pub async fn run<P, Fut>(
                 } => {
                     log::warn!("strip link dropped");
                     painter = None;
+                    unproven = 0; // it connected and held while idle: not a strip that fails paints
                     if !redial_after_drop(&mut retries, unproven) {
                         report(status_of(&StripError::Send));
                         continue;
@@ -1097,6 +1098,29 @@ mod tests {
                 connected10()
             ]
         );
+    }
+
+    #[test]
+    fn repeated_idle_drops_never_give_up() {
+        let drops: Arc<Mutex<Vec<Arc<tokio::sync::Notify>>>> = Arc::default();
+        let d = Arc::clone(&drops);
+        let r = drive_task_of(
+            Some(cfg("dj", None)),
+            move |_| {
+                let n = Arc::new(tokio::sync::Notify::new());
+                d.lock().unwrap().push(Arc::clone(&n));
+                Box::pin(async { Ok(Dropping(n)) })
+            },
+            async |_, _| {
+                for i in 0..8 {
+                    settle().await;
+                    drops.lock().unwrap()[i].notify_one(); // idle: no paint in between
+                    a_while().await;
+                }
+            },
+        );
+        assert!(!r.contains(&StripStatus::Error), "{r:?}");
+        assert_eq!(r.last(), Some(&connected10()));
     }
 
     #[test]
