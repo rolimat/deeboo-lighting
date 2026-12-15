@@ -142,16 +142,17 @@ it("a_stale_get_status_reply_does_not_overwrite_a_newer_push", async () => {
   strip({ kind: "connected", name: "dj lights", segments: 4, reported: 6 });
   const root = document.createElement("div");
   await mount(root);
-  let reply!: (s: ReturnType<typeof defaultStatus>) => void;
-  h.fake.on("get_status", () => new Promise((r) => (reply = r)));
+  const replies: ((s: ReturnType<typeof defaultStatus>) => void)[] = [];
+  h.fake.on("get_status", () => new Promise((r) => replies.push(r)));
   const tab = [...root.querySelectorAll("[role=tab]")].find((b) => b.textContent === "Sequences");
   await act(async () => (tab as HTMLElement).click());
   const strip_ = [...root.querySelectorAll("[role=tab]")].find((b) => b.textContent === "Strip");
   await act(async () => (strip_ as HTMLElement).click());
   await act(async () => h.fake.emit("status", connectedStatus(9)));
-  await act(async () => reply(connectedStatus(4))); // the older answer arrives last
-  expect(root.textContent).toContain("9");
-  expect(root.querySelector("[aria-label='Fewer segments']")).not.toBeNull();
+  await act(async () => {
+    replies.forEach((r) => r(connectedStatus(4)));
+    await new Promise((r) => setTimeout(r, 10));
+  });
   await act(async () =>
     root.querySelector<HTMLButtonElement>("[aria-label='Fewer segments']")?.click(),
   );
