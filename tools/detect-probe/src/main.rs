@@ -1,6 +1,6 @@
 //! Dev CLI: runs the moment detector on a recording the way the live app would
 //! (blocks of audio, beats fired before the block that ends after them) and scores it against labels.
-
+#![forbid(unsafe_code)]
 // Dev tool on audio sample counts: float/int casts are intended.
 #![allow(
     clippy::cast_precision_loss,

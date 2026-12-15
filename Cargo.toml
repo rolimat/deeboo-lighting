@@ -9,7 +9,8 @@ version = "1.0.0"
 publish = false
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# Every crate but src-tauri re-forbids it in its root; src-tauri allows one audited call (audio.rs).
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
