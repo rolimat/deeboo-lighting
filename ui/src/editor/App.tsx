@@ -43,7 +43,11 @@ export function App() {
   const [wizard, setWizard] = useState<WizardState>({ kind: "idle" });
   const refresh = () => api.getStatus().then(setStrip, () => setStrip({ kind: "error" }));
   const [tab, setTab] = useState<Tab>(initialTab);
-  const store = useLibrary();
+  // Until each tab uses the shared store, undo/redo are only live on tabs that edit the library.
+  const showStrip = strip?.kind === "connected" && !repair;
+  const libraryTab =
+    tab === "sets" || tab === "sequences" || tab === "palettes" || (tab === "strip" && showStrip);
+  const store = useLibrary(libraryTab); // ⌘Z follows the same condition as the undo buttons
   const [actions, setActions] = useState<BarActions | null>(null);
   const [openSeq, setOpenSeq] = useState<Sel | null>(null);
   useEffect(
@@ -76,10 +80,6 @@ export function App() {
     void refresh();
   }, [tab]); // current after a re-pair: the tab was left and re-entered
   const label = TABS.find(([id]) => id === tab)?.[1] ?? "";
-  // Until each tab uses the shared store, undo/redo are only live on tabs that edit the library.
-  const showStrip = strip?.kind === "connected" && !repair;
-  const libraryTab =
-    tab === "sets" || tab === "sequences" || tab === "palettes" || (tab === "strip" && showStrip);
   return (
     <HelpProvider>
       <div class="flex h-screen flex-col">

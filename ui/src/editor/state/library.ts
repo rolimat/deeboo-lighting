@@ -16,7 +16,10 @@ const GESTURE_MS = 1000;
  * change. The live selection (activeSet/activePalette) is never taken from history: every save
  * carries the selection the app last reported, so undo cannot change the set playing.
  */
-export function useLibrary() {
+export function useLibrary(keys = true) {
+  /** Whether ⌘Z / ⇧⌘Z act: only on tabs where the top bar's undo is enabled. */
+  const keysOn = useRef(keys);
+  keysOn.current = keys;
   const hist = useRef<History<Library> | null>(null);
   const live = useRef<Pick<Library, "activeSet" | "activePalette"> | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -162,7 +165,7 @@ export function useLibrary() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
+      if (!keysOn.current || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return; // native text undo
       e.preventDefault();
       if (e.shiftKey) redo();
