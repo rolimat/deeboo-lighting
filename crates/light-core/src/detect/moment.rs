@@ -1001,8 +1001,12 @@ impl MomentDetector {
         self.quiet_run = if quiet { self.quiet_run + 1 } else { 0 };
 
         let full = kd >= -p.back_db && hd >= -p.near_db && sd >= -p.sub_back_db;
-        // A groove Build-up's kick may duck only `groove_buildup_kick_db`: a rise that big back to full is its drop.
-        let kick_jump = if self.moment == Moment::BuildUp {
+        // A groove Build-up's kick may duck only `groove_buildup_kick_db`: a rise that big back to full is its
+        // drop. Only there: a Build-up from Calm has no kick, and a kick roll in it is not a drop.
+        // `cause` is the entry cause while in Build-up (both causes enter it only on `groove_up` beats).
+        let groove_buildup = self.moment == Moment::BuildUp
+            && matches!(self.cause, Some(Cause::Groove | Cause::PhraseStart));
+        let kick_jump = if groove_buildup {
             p.jump_db.min(p.groove_buildup_kick_db)
         } else {
             p.jump_db
@@ -2038,6 +2042,30 @@ mod tests {
             );
             assert_eq!(m[73], Moment::Rhythm, "gain {gain}: {m:?}");
         }
+    }
+
+    #[test]
+    fn a_kick_roll_in_a_riser_buildup_is_not_the_drop() {
+        // Break from 32 with risers (Build-up from Calm); a kick roll climbs 2 dB per beat from -14 dB at 52 to
+        // -2 dB at 58 (8 dB within 4 beats: short of `jump_db`), one silent beat, then the drop at 60.
+        let lens = beats(128.0, 72);
+        let kick = |k: usize| match k {
+            32..=51 | 59 => 0.0,
+            52..=58 => 10_f32.powf((-14.0 + 2.0 * (k - 52) as f32) / 20.0),
+            _ => 1.0,
+        };
+        let sig = synth_gain(
+            &lens,
+            kick,
+            |_| true,
+            |k| {
+                if k < 60 { ramp(k.min(51)) } else { 0.0 }
+            },
+        );
+        let m = moments(&drive(&sig, &lens));
+        assert_eq!(m[51], Moment::BuildUp, "{m:?}");
+        assert!(m[51..60].iter().all(|&m| m == Moment::BuildUp), "{m:?}");
+        assert_eq!(m[61], Moment::Rhythm, "{m:?}");
     }
 
     #[test]
