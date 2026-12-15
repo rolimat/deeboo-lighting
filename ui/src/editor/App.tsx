@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { StripStatus } from "../api";
 import { api, type WizardState } from "./api";
 import { PalettesTab } from "./palettes/PalettesTab";
@@ -14,6 +14,13 @@ import { TopBar, TABS, type Tab } from "./shell/TopBar";
 import { answerFlushRequests } from "./state/flush";
 import { useLibrary } from "./state/library";
 import { installDropGuard } from "./drag";
+
+type Connected = Extract<StripStatus, { kind: "connected" }>;
+
+/** The previous status object when nothing changed, so a push of the same strip does not re-render. */
+function same(prev: StripStatus | null, next: StripStatus): StripStatus {
+  return prev && JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+}
 
 function describe(s: StripStatus | null): string {
   switch (s?.kind) {
@@ -41,10 +48,21 @@ export function App() {
   const [strip, setStrip] = useState<StripStatus | null>(null);
   const [repair, setRepair] = useState(false);
   const [wizard, setWizard] = useState<WizardState>({ kind: "idle" });
-  const refresh = () => api.getStatus().then(setStrip, () => setStrip({ kind: "error" }));
+  /** Counts status pushes: a `getStatus` reply that started before a push is older and dropped. */
+  const pushes = useRef(0);
+  const refresh = () => {
+    const seen = pushes.current;
+    return api.getStatus().then(
+      (s) => pushes.current === seen && setStrip((p) => same(p, s)),
+      () => pushes.current === seen && setStrip({ kind: "error" }),
+    );
+  };
+  /** The last connected strip of this session: StripTab stays up with it while the strip redials. */
+  const [last, setLast] = useState<Connected | null>(null);
   const [tab, setTab] = useState<Tab>(initialTab);
   // Until each tab uses the shared store, undo/redo are only live on tabs that edit the library.
-  const showStrip = strip?.kind === "connected" && !repair;
+  const shown = strip?.kind === "connected" ? strip : strip?.kind === "connecting" ? last : null;
+  const showStrip = !!shown && !repair;
   const libraryTab =
     tab === "sets" || tab === "sequences" || tab === "palettes" || (tab === "strip" && showStrip);
   const store = useLibrary(libraryTab); // ⌘Z follows the same condition as the undo buttons
@@ -81,7 +99,10 @@ export function App() {
     let alive = true;
     // Rust pushes every strip change (connecting, connected, ...): the tab follows without a switch.
     api
-      .onStatus((st) => setStrip(st.strip))
+      .onStatus((st) => {
+        pushes.current += 1;
+        setStrip((p) => same(p, st.strip));
+      })
       .then(
         (u) => (alive ? (off = u) : u()),
         () => {},
@@ -94,6 +115,9 @@ export function App() {
   useEffect(() => {
     void refresh();
   }, [tab]); // current after a re-pair: the tab was left and re-entered
+  useEffect(() => {
+    if (strip?.kind === "connected") setLast(strip);
+  }, [strip]);
   const label = TABS.find(([id]) => id === tab)?.[1] ?? "";
   return (
     <HelpProvider>
@@ -134,20 +158,35 @@ export function App() {
           {tab === "detection" && <DetectionTab onGoSetup={() => setTab("setup")} />}
           {tab === "setup" && <SetupTab />}
           {tab === "strip" &&
-            (strip?.kind === "connected" && !repair ? (
-              <StripTab
-                store={store}
-                strip={strip}
-                onRepair={() => setRepair(true)}
-                onWired={(n) =>
-                  // The strip reconnects after a wired change: status reads "connecting" for a while,
-                  // which must not bring the pairing form back.
-                  setStrip((s) => (s?.kind === "connected" ? { ...s, segments: n } : s))
-                }
-              />
+            (showStrip && shown ? (
+              <>
+                {strip?.kind === "connecting" && (
+                  <p class="mb-3 text-dim">Connecting to the strip…</p>
+                )}
+                <StripTab
+                  store={store}
+                  strip={shown}
+                  onRepair={() => setRepair(true)}
+                  onWired={(n) => {
+                    // The strip reconnects after a wired change: status reads "connecting" for a while,
+                    // which keeps this tab up with the new count.
+                    setStrip((s) => (s?.kind === "connected" ? { ...s, segments: n } : s));
+                    setLast((l) => (l ? { ...l, segments: n } : l));
+                  }}
+                />
+              </>
             ) : strip?.kind === "connecting" && !repair && wizard.kind === "idle" ? (
-              // A configured strip dialling in (after Save, or from the popover): not the pairing form.
-              <p class="text-dim">Connecting to the strip…</p>
+              // Dialling in with no strip seen yet (the popover's dot): not the pairing form, but re-pairing stays open.
+              <>
+                <p class="mb-4 text-dim">Connecting to the strip…</p>
+                <button
+                  type="button"
+                  onClick={() => setRepair(true)}
+                  class="rounded-card border border-border px-4 py-2"
+                >
+                  Reconnect…
+                </button>
+              </>
             ) : (
               <>
                 <p class="mb-4 text-dim">{wizardLine(wizard) ?? describe(strip)}</p>
@@ -164,16 +203,18 @@ export function App() {
                     void refresh();
                   }}
                 />
-                {repair && strip?.kind === "connected" && wizard.kind === "idle" && (
-                  <button
-                    type="button"
-                    onClick={() => setRepair(false)}
-                    {...help(H.backToStrip)}
-                    class="mt-4 rounded-card border border-border px-4 py-2"
-                  >
-                    Back to the strip
-                  </button>
-                )}
+                {repair &&
+                  (strip?.kind === "connected" || strip?.kind === "connecting") &&
+                  wizard.kind === "idle" && (
+                    <button
+                      type="button"
+                      onClick={() => setRepair(false)}
+                      {...help(H.backToStrip)}
+                      class="mt-4 rounded-card border border-border px-4 py-2"
+                    >
+                      Back to the strip
+                    </button>
+                  )}
               </>
             ))}
         </section>

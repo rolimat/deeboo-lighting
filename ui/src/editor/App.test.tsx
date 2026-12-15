@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { act } from "preact/test-utils";
-import { render } from "preact";
+import { options, render } from "preact";
 import { api, type Library, type Section } from "./api";
 import { App } from "./App";
 import { defaultStatus } from "../fake/defaults";
@@ -94,6 +94,77 @@ it("a_status_push_updates_the_strip_tab_without_switching_tabs", async () => {
   expect(text).toContain("dj lights");
   expect(text).toContain("Connected");
   expect(root.querySelector("[aria-label='User Code']")).toBeNull();
+});
+
+const connectedStatus = (segments = 4) => ({
+  ...defaultStatus(),
+  strip: { kind: "connected" as const, name: "dj lights", segments, reported: 6 },
+});
+
+it("a_connecting_push_keeps_the_strip_tab_mounted", async () => {
+  strip({ kind: "connected", name: "dj lights", segments: 4, reported: 6 });
+  const root = document.createElement("div");
+  await mount(root);
+  await act(async () =>
+    root.querySelector<HTMLButtonElement>("[aria-label='Fewer segments']")?.click(),
+  );
+  expect(root.textContent).toContain("Reduce to 3 segments?");
+  await act(async () =>
+    h.fake.emit("status", { ...defaultStatus(), strip: { kind: "connecting" } }),
+  );
+  expect(root.textContent).toContain("Reduce to 3 segments?"); // same StripTab, state kept
+  expect(root.textContent).toContain("Connecting to the strip");
+  await act(async () => h.fake.emit("status", connectedStatus()));
+  expect(root.textContent).toContain("Reduce to 3 segments?");
+  expect(root.textContent).not.toContain("Connecting to the strip");
+});
+
+it("an_unchanged_status_push_does_not_rerender_the_app", async () => {
+  strip({ kind: "connected", name: "dj lights", segments: 4, reported: 6 });
+  const root = document.createElement("div");
+  await mount(root);
+  let renders = 0;
+  const prev = options.diffed;
+  options.diffed = (v) => {
+    if (v.type === App) renders++;
+    prev?.(v);
+  };
+  try {
+    await act(async () => h.fake.emit("status", { ...connectedStatus(), bpm: 120 }));
+    await act(async () => h.fake.emit("status", { ...connectedStatus(), bpm: 121 }));
+  } finally {
+    options.diffed = prev;
+  }
+  expect(renders).toBe(0);
+});
+
+it("a_stale_get_status_reply_does_not_overwrite_a_newer_push", async () => {
+  strip({ kind: "connected", name: "dj lights", segments: 4, reported: 6 });
+  const root = document.createElement("div");
+  await mount(root);
+  let reply!: (s: ReturnType<typeof defaultStatus>) => void;
+  h.fake.on("get_status", () => new Promise((r) => (reply = r)));
+  const tab = [...root.querySelectorAll("[role=tab]")].find((b) => b.textContent === "Sequences");
+  await act(async () => (tab as HTMLElement).click());
+  const strip_ = [...root.querySelectorAll("[role=tab]")].find((b) => b.textContent === "Strip");
+  await act(async () => (strip_ as HTMLElement).click());
+  await act(async () => h.fake.emit("status", connectedStatus(9)));
+  await act(async () => reply(connectedStatus(4))); // the older answer arrives last
+  expect(root.textContent).toContain("9");
+  expect(root.querySelector("[aria-label='Fewer segments']")).not.toBeNull();
+  await act(async () =>
+    root.querySelector<HTMLButtonElement>("[aria-label='Fewer segments']")?.click(),
+  );
+  expect(root.textContent).toContain("Reduce to 8 segments?");
+});
+
+it("connecting_offers_a_way_to_re_pair", async () => {
+  strip({ kind: "connecting" });
+  const root = document.createElement("div");
+  await mount(root);
+  const b = [...root.querySelectorAll("button")].find((x) => x.textContent === "Reconnect…");
+  await act(async () => b?.click());
+  expect(root.querySelector("[aria-label='User Code']")).not.toBeNull();
 });
 
 it("switches_to_sequences", async () => {
