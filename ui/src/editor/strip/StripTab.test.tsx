@@ -230,6 +230,17 @@ it("reducing_segments_asks_first", async () => {
   expect(api.setWiredSegments).toHaveBeenCalledWith(7);
 });
 
+it("a_changed_strip_segments_prop_resyncs_the_stepper_baseline", async () => {
+  await mount(8, 8, 12);
+  await act(async () => {
+    render(<Harness wired={10} reported={12} />, root); // a re-pair raised the count to 10
+    await settle();
+  });
+  await act(async () => button("Fewer segments").click());
+  expect(root.textContent).toContain("Reduce to 9 segments? Sequences lose segments 10–10.");
+  expect(api.setWiredSegments).not.toHaveBeenCalled();
+});
+
 it("presets_replace_the_shape_in_one_undo_step", async () => {
   await mount(8, 8, 10);
   await act(async () => button("U shape").click());

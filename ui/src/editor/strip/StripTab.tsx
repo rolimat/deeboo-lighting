@@ -25,6 +25,7 @@ export function StripTab({
   onWired: (n: number) => void;
 }) {
   const [wired, setWired] = useState(strip.segments);
+  useEffect(() => setWired(strip.segments), [strip.segments]); // a re-pair changes it from outside
   const [selected, setSelected] = useState<number | null>(null);
   const [lit, setLit] = useState<number | null>(null);
   const [confirm, setConfirm] = useState<number | null>(null);
