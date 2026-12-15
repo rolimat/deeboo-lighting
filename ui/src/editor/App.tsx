@@ -77,6 +77,21 @@ export function App() {
     };
   }, []);
   useEffect(() => {
+    let off: (() => void) | undefined;
+    let alive = true;
+    // Rust pushes every strip change (connecting, connected, ...): the tab follows without a switch.
+    api
+      .onStatus((st) => setStrip(st.strip))
+      .then(
+        (u) => (alive ? (off = u) : u()),
+        () => {},
+      );
+    return () => {
+      alive = false;
+      off?.();
+    };
+  }, []);
+  useEffect(() => {
     void refresh();
   }, [tab]); // current after a re-pair: the tab was left and re-entered
   const label = TABS.find(([id]) => id === tab)?.[1] ?? "";
@@ -130,6 +145,9 @@ export function App() {
                   setStrip((s) => (s?.kind === "connected" ? { ...s, segments: n } : s))
                 }
               />
+            ) : strip?.kind === "connecting" && !repair && wizard.kind === "idle" ? (
+              // A configured strip dialling in (after Save, or from the popover): not the pairing form.
+              <p class="text-dim">Connecting to the strip…</p>
             ) : (
               <>
                 <p class="mb-4 text-dim">{wizardLine(wizard) ?? describe(strip)}</p>

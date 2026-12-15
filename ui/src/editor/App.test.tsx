@@ -72,6 +72,30 @@ it("strip_tab_stays_on_the_strip_after_a_wired_count_change", async () => {
   expect(text).not.toContain("Smart Life");
 });
 
+it("a_configured_strip_that_is_connecting_does_not_show_the_pairing_form", async () => {
+  strip({ kind: "connecting" });
+  const root = document.createElement("div");
+  await mount(root);
+  const text = root.querySelector("section")?.textContent ?? "";
+  expect(root.querySelector("[aria-label='User Code']")).toBeNull();
+  expect(text).toContain("Connecting to the strip");
+});
+
+it("a_status_push_updates_the_strip_tab_without_switching_tabs", async () => {
+  strip({ kind: "connecting" });
+  const root = document.createElement("div");
+  await mount(root);
+  const status = {
+    ...defaultStatus(),
+    strip: { kind: "connected" as const, name: "dj lights", segments: 4, reported: 6 },
+  };
+  await act(async () => h.fake.emit("status", status));
+  const text = root.querySelector("section")?.textContent ?? "";
+  expect(text).toContain("dj lights");
+  expect(text).toContain("Connected");
+  expect(root.querySelector("[aria-label='User Code']")).toBeNull();
+});
+
 it("switches_to_sequences", async () => {
   const root = document.createElement("div");
   await mount(root);
