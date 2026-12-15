@@ -42,8 +42,11 @@ export function useLibrary(keys = true) {
     const sent = rev.current;
     const done = run(h, sent);
     inflight.current = done;
-    await done;
-    if (inflight.current === done) inflight.current = null;
+    try {
+      await done;
+    } finally {
+      if (inflight.current === done) inflight.current = null;
+    }
   }, []);
   const run = async (h: History<Library>, sent: number) => {
     try {
@@ -71,6 +74,7 @@ export function useLibrary(keys = true) {
       // Nothing newer was edited: the next blur, close, Quit or edit sends it again.
       if (rev.current === sent) dirty.current = true;
       setSave({ state: "error", reason: String(e) });
+      throw e;
     }
   };
 
@@ -79,14 +83,17 @@ export function useLibrary(keys = true) {
     dirty.current = true;
     setSave({ state: "saving" });
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => void flush(), DEBOUNCE_MS);
+    timer.current = setTimeout(() => void flush().catch(() => {}), DEBOUNCE_MS); // failure shows in `save`
     bump();
   }, [flush]);
 
-  /** Saves an edit still waiting for its 400 ms timer (before a command that replaces the library). */
+  /**
+   * Saves an edit still waiting for its 400 ms timer (before a command that replaces the library).
+   * Rejects when the save fails, so the caller aborts and the edits stay.
+   */
   const flushNow = useCallback(async () => {
     clearTimeout(timer.current);
-    await inflight.current;
+    await inflight.current?.catch(() => {}); // a failed save left `dirty` set: retried just below
     if (dirty.current) await flush();
   }, [flush]);
 
@@ -102,7 +109,7 @@ export function useLibrary(keys = true) {
       (e) => alive && setSave({ state: "error", reason: String(e) }),
     );
     // An edit still on the 400 ms timer is saved when the window or the component goes away.
-    const onUnload = () => void flushNow();
+    const onUnload = () => void flushNow().catch(() => {});
     window.addEventListener("beforeunload", onUnload);
     // Switching away (the popover, another app) saves too; a no-op when nothing is pending.
     window.addEventListener("blur", onUnload);
@@ -113,7 +120,7 @@ export function useLibrary(keys = true) {
       window.removeEventListener("beforeunload", onUnload);
       window.removeEventListener("blur", onUnload);
       offFlush();
-      void flushNow();
+      void flushNow().catch(() => {});
     };
   }, [flushNow]);
 

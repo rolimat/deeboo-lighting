@@ -241,6 +241,20 @@ it("a_changed_strip_segments_prop_resyncs_the_stepper_baseline", async () => {
   expect(api.setWiredSegments).not.toHaveBeenCalled();
 });
 
+it("a_failed_save_blocks_the_resize_and_keeps_the_edits", async () => {
+  await mount(8, 8, 10);
+  h.fake.on("save_library", () => Promise.reject("Not saved: disk full"));
+  await act(async () => button("U shape").click());
+  await act(async () => {
+    button("More segments").click();
+    await settle(10);
+  });
+  expect(api.setWiredSegments).not.toHaveBeenCalled();
+  expect(pieces()).toEqual(preset("uShape", 8));
+  expect(root.textContent).toContain("Not saved: disk full");
+  expect(store.save.state).toBe("error");
+});
+
 it("presets_replace_the_shape_in_one_undo_step", async () => {
   await mount(8, 8, 10);
   await act(async () => button("U shape").click());
