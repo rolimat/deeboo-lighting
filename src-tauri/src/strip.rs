@@ -619,6 +619,10 @@ impl<P: Painter + Sync> Painter for Spaced<P> {
         self.inner.paint(segments, cmd).await
     }
 
+    fn dropped(&self) -> impl Future<Output = ()> + Send {
+        self.inner.dropped()
+    }
+
     fn address(&self) -> Option<Ipv4Addr> {
         self.inner.address()
     }
@@ -632,6 +636,11 @@ pub trait Painter {
         cmd: &PaintCommand,
     ) -> impl Future<Output = Result<(), StripError>> + Send;
 
+    /// Resolves once the link is down; never for a painter that cannot tell.
+    fn dropped(&self) -> impl Future<Output = ()> + Send {
+        std::future::pending()
+    }
+
     /// Where the strip was reached, if it can say.
     fn address(&self) -> Option<Ipv4Addr> {
         None
@@ -639,6 +648,12 @@ pub trait Painter {
 }
 
 impl Painter for Strip {
+    async fn dropped(&self) {
+        let mut up = self.device.watch_connected();
+        // Err means the device is gone, which is a drop too.
+        up.wait_for(|c| !*c).await.ok();
+    }
+
     fn paint(
         &self,
         segments: u8,
@@ -845,7 +860,25 @@ pub async fn run<P, Fut>(
         }
         // Wait for the next message; while there is no painter only `Connect` matters.
         loop {
-            let Some(msg) = rx.recv().await else { return };
+            let msg = tokio::select! {
+                m = rx.recv() => m,
+                // A link that drops while nothing is painted is still noticed.
+                () = async {
+                    match &painter {
+                        Some(p) => p.dropped().await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    log::warn!("strip link dropped");
+                    painter = None;
+                    if !redial_after_drop(&mut retries, unproven) {
+                        report(status_of(&StripError::Send));
+                        continue;
+                    }
+                    continue 'connect;
+                }
+            };
+            let Some(msg) = msg else { return };
             match (&painter, msg) {
                 (_, StripMsg::Configure(new)) => {
                     cfg = Some(Arc::new(new));
@@ -1019,6 +1052,51 @@ mod tests {
         assert_eq!(d.len(), 3);
         assert!(d.iter().all(|(k, _)| k == "0123456789abcdef"));
         assert_eq!(d[2].1.load(Ordering::SeqCst), 1, "painted again");
+    }
+
+    /// Paints fine; notifying its `Notify` is the link dropping on its own.
+    struct Dropping(Arc<tokio::sync::Notify>);
+
+    impl Painter for Dropping {
+        fn paint(
+            &self,
+            _: u8,
+            _: &PaintCommand,
+        ) -> impl Future<Output = Result<(), StripError>> + Send {
+            std::future::ready(Ok(()))
+        }
+
+        async fn dropped(&self) {
+            self.0.notified().await;
+        }
+    }
+
+    #[test]
+    fn a_drop_with_no_paint_going_out_redials() {
+        let drops: Arc<Mutex<Vec<Arc<tokio::sync::Notify>>>> = Arc::default();
+        let d = Arc::clone(&drops);
+        let r = drive_task_of(
+            Some(cfg("dj", None)),
+            move |_| {
+                let n = Arc::new(tokio::sync::Notify::new());
+                d.lock().unwrap().push(Arc::clone(&n));
+                Box::pin(async { Ok(Dropping(n)) })
+            },
+            async |_, _| {
+                settle().await;
+                drops.lock().unwrap()[0].notify_one(); // no Paint queued
+                a_while().await;
+            },
+        );
+        assert_eq!(
+            r,
+            vec![
+                StripStatus::Connecting,
+                connected10(),
+                StripStatus::Connecting,
+                connected10()
+            ]
+        );
     }
 
     #[test]
@@ -1645,6 +1723,17 @@ mod tests {
             Arc<StripConfig>,
         )
             -> std::pin::Pin<Box<dyn Future<Output = Result<Fake, StripError>> + Send>>,
+        script: impl AsyncFnOnce(&tokio::sync::mpsc::UnboundedSender<StripMsg>, &Reports),
+    ) -> Vec<StripStatus> {
+        drive_task_of(initial, connect, script)
+    }
+
+    fn drive_task_of<P: Painter + Sync>(
+        initial: Option<StripConfig>,
+        connect: impl FnMut(
+            Arc<StripConfig>,
+        )
+            -> std::pin::Pin<Box<dyn Future<Output = Result<P, StripError>> + Send>>,
         script: impl AsyncFnOnce(&tokio::sync::mpsc::UnboundedSender<StripMsg>, &Reports),
     ) -> Vec<StripStatus> {
         let log: Reports = Arc::default();
