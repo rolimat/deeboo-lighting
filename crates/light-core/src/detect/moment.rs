@@ -791,7 +791,10 @@ impl MomentDetector {
             Some(Cause::KickDrop)
         } else if self.jump_high && self.full_run >= p.hats_after_full {
             Some(Cause::HatsDrop)
-        } else if (!self.soft && self.near_run >= p.slow_return_beats)
+        } else if (!self.soft
+            // A Build-up, like a soft Calm, can sit near the references without a drop.
+            && self.moment != Moment::BuildUp
+            && self.near_run >= p.slow_return_beats)
             || (self.soft && self.full_run >= p.rhythm_after_full)
         {
             Some(Cause::SlowReturn)
@@ -1001,7 +1004,13 @@ impl MomentDetector {
         self.quiet_run = if quiet { self.quiet_run + 1 } else { 0 };
 
         let full = kd >= -p.back_db && hd >= -p.near_db && sd >= -p.sub_back_db;
-        let rise_kick = n >= 4 && kick_db - min_of(&self.kick_prev) >= p.jump_db;
+        // A groove Build-up's kick may duck only `groove_buildup_kick_db`: a rise that big back to full is its drop.
+        let kick_jump = if self.moment == Moment::BuildUp {
+            p.jump_db.min(p.groove_buildup_kick_db)
+        } else {
+            p.jump_db
+        };
+        let rise_kick = n >= 4 && kick_db - min_of(&self.kick_prev) >= kick_jump;
         let rise_high = n >= 4 && high_db - min_of(&self.high_prev[12..]) >= p.jump_db;
         if full {
             self.full_run += 1;
@@ -2003,6 +2012,33 @@ mod tests {
         assert_eq!(m[66], Moment::Calm, "{m:?}");
         assert!(m[66..83].iter().all(|&m| m == Moment::Calm), "{m:?}");
         assert_eq!(m[83], Moment::BuildUp, "{m:?}");
+    }
+
+    /// Kick and sub at `gain` with hats 10 dB up for beats 40..72, then the full groove (the drop at 72).
+    fn shallow_duck_then_drop(gain: f32) -> Vec<Moment> {
+        let lens = beats(128.0, 88);
+        let duck = |k: usize| (40..72).contains(&k);
+        let sig = synth_sub(
+            &lens,
+            |k| if duck(k) { gain } else { 1.0 },
+            80.0,
+            |k| if duck(k) { gain } else { 1.0 },
+            |k| if duck(k) { 10.0 } else { 0.0 },
+        );
+        moments(&drive(&sig, &lens))
+    }
+
+    #[test]
+    fn a_shallow_kick_duck_holds_the_buildup_until_the_drop() {
+        // About 7 and 9 dB down: a Build-up, but within `near_db` and short of a 10 dB `jump_db` on return.
+        for gain in [0.45, 0.355] {
+            let m = shallow_duck_then_drop(gain);
+            assert!(
+                m[42..72].iter().all(|&m| m == Moment::BuildUp),
+                "gain {gain}: {m:?}"
+            );
+            assert_eq!(m[73], Moment::Rhythm, "gain {gain}: {m:?}");
+        }
     }
 
     #[test]

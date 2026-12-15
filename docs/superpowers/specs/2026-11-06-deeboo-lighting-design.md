@@ -215,6 +215,9 @@ elegible en ajustes. Es una sola feature.
   - **Predicción:** tras un Subidón, la escena de Ritmo se envía con antelación para que llegue al **beat 1 de la frase
     siguiente**. Si el drop no se confirma en ese beat, se corrige al momento anterior.
   - Si el drop cae fuera del inicio de frase, se aplica en el beat en que se detecta.
+  - **Desde Subidón (2026-12-15):** basta un salto de bombo de 6 dB (lo que baja el bombo para entrar en un Subidón
+    desde Ritmo), no los 10 dB de siempre; y dentro de un Subidón no cuenta la «vuelta lenta», porque un bombo que solo
+    baja 6–10 dB sigue cerca de su referencia sin que haya drop.
 - **Override manual:** al tocar un momento en el popover se fija y se desactiva Auto, hasta que el usuario reactiva Auto.
 - **Sin audio** (sin permiso o sin dispositivo): se queda en Ritmo y el estado de audio se marca en rojo.
 - **Ajustes:** sensibilidad general en el popover; umbrales y medidores en vivo en el editor (§7.3).
