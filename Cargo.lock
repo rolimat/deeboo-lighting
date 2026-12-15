@@ -923,7 +923,7 @@ dependencies = [
 
 [[package]]
 name = "deeboo-lighting"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "assert_no_alloc",
  "base64 0.23.1",
@@ -1016,7 +1016,7 @@ dependencies = [
 
 [[package]]
 name = "detect-probe"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "cpal",
  "light-core",
@@ -2367,7 +2367,7 @@ dependencies = [
 
 [[package]]
 name = "light-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "assert_no_alloc",
  "proptest",
@@ -4721,7 +4721,7 @@ dependencies = [
 
 [[package]]
 name = "tray-frames"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "png",
 ]
@@ -4777,7 +4777,7 @@ dependencies = [
 
 [[package]]
 name = "tuya-cloud"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "aes-gcm 0.10.3",
  "base64 0.23.1",
@@ -4796,7 +4796,7 @@ dependencies = [
 
 [[package]]
 name = "tuya-login"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "qrcode",
  "secrecy",
