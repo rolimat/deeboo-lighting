@@ -24,6 +24,8 @@ const VERIFY_WINDOW: Duration = Duration::from_secs(3);
 const DISCOVERY_WINDOW: Duration = Duration::from_secs(30);
 
 /// Automatic redials after a drop or a resume, and the wait before each.
+/// A link that dropped while idle after at least this long was healthy, not flapping.
+const MIN_UPTIME: Duration = Duration::from_secs(10);
 const REDIAL_BACKOFF: [Duration; 5] = [
     Duration::from_millis(500),
     Duration::from_secs(1),
@@ -740,6 +742,7 @@ pub async fn run<P, Fut>(
     // Connections made since the last successful paint; a strip that connects and then drops
     // at once must not refill the redial budget.
     let mut unproven = 0_usize;
+    let mut up_since = tokio::time::Instant::now();
     'connect: loop {
         // Paused: no connection and no reports; only a new config (kept) or the resume matter.
         while paused {
@@ -847,6 +850,7 @@ pub async fn run<P, Fut>(
                     painter = Some(p);
                     retries = 0;
                     unproven += 1;
+                    up_since = tokio::time::Instant::now();
                     report(connected_status(&c));
                 }
                 Ok(Err(e)) => {
@@ -871,7 +875,9 @@ pub async fn run<P, Fut>(
                 } => {
                     log::warn!("strip link dropped");
                     painter = None;
-                    unproven = 0; // it connected and held while idle: not a strip that fails paints
+                    if up_since.elapsed() >= MIN_UPTIME {
+                        unproven = 0; // held while idle: not a strip that fails paints
+                    }
                     if !redial_after_drop(&mut retries, unproven) {
                         report(status_of(&StripError::Send));
                         continue;
@@ -1113,7 +1119,7 @@ mod tests {
             },
             async |_, _| {
                 for i in 0..8 {
-                    settle().await;
+                    tokio::time::sleep(MIN_UPTIME + Duration::from_secs(1)).await;
                     drops.lock().unwrap()[i].notify_one(); // idle: no paint in between
                     a_while().await;
                 }
@@ -1121,6 +1127,24 @@ mod tests {
         );
         assert!(!r.contains(&StripStatus::Error), "{r:?}");
         assert_eq!(r.last(), Some(&connected10()));
+    }
+
+    #[test]
+    fn drops_right_after_each_connect_give_up() {
+        let drops: Arc<Mutex<Vec<Arc<tokio::sync::Notify>>>> = Arc::default();
+        let d = Arc::clone(&drops);
+        let r = drive_task_of(
+            Some(cfg("dj", None)),
+            move |_| {
+                let n = Arc::new(tokio::sync::Notify::new());
+                n.notify_one(); // down as soon as it is up
+                d.lock().unwrap().push(Arc::clone(&n));
+                Box::pin(async { Ok(Dropping(n)) })
+            },
+            async |_, _| a_while().await,
+        );
+        assert_eq!(r.last(), Some(&StripStatus::Error), "{r:?}");
+        assert_eq!(drops.lock().unwrap().len(), 6, "1 + 5 redials, then stop");
     }
 
     #[test]
