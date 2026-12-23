@@ -2,10 +2,10 @@
 
 ```sh
 just precommit   # fmt-check + lint + tests, inside Docker (the pre-commit hook runs this)
-just fmt         # format Rust (+ UI once ui/ exists)
-just test        # Rust (+ Vitest once ui/ exists) tests, in Docker
+just fmt         # format Rust and UI
+just test        # Rust and Vitest tests, in Docker
 just lint        # clippy -D warnings, cargo-deny, hadolint, gitleaks, agent-docs budget (+ eslint, tsc)
-just dev         # macOS host: run the app (needs src-tauri/ and ui/)
+just dev         # macOS host: run the app
 just ship        # push and wait for the CI run of this exact commit
 ```
 
@@ -22,8 +22,9 @@ just ship        # push and wait for the CI run of this exact commit
 - `crates/light-core/`: pure, deterministic, no I/O, simulated time. Clock to beat/bar/phrase, moment state
   machine, model (sequences, palettes, sets), generator, scene diff to commands, scheduler with spacing/drops,
   DP 61 encoding, moment classifier from per-beat audio features.
+- `crates/tuya-cloud/`: Smart Life cloud client (QR login, device list, session revoke); transport-agnostic, driven by the wizard in `src-tauri/`.
 - `src-tauri/`: midir, audio capture, rustuya, cloud login, credentials, persistence, tray, IPC.
-- `ui/`: popover + editor window. `tools/tuya-login/`: dev CLI for the Smart Life QR login. `tools/detect-probe/` (later): offline detector on a recording.
+- `ui/`: popover + editor window. `tools/tuya-login/`: dev CLI for the Smart Life QR login. `tools/detect-probe/`: offline detector on a recording. `tools/tray-frames/`: generates the menu bar PNGs.
 - Everything except real MIDI, audio, the strip and the DMG runs in Docker.
 
 # Golden rules
@@ -40,6 +41,7 @@ just ship        # push and wait for the CI run of this exact commit
 # Documentation
 
 - Spec (Spanish, the authority): `docs/superpowers/specs/2026-11-06-deeboo-lighting-design.md`
+- Where the vendored `rust-engineer` skill differs, the workspace wins: edition 2024, no `unwrap`/`expect` outside tests, no new `unsafe`, checks through the `just` recipes.
 - Detailed conventions live in skills. Read only what your task needs
   (Claude Code loads them automatically; other agents open the `SKILL.md` first):
 
@@ -62,7 +64,7 @@ just ship        # push and wait for the CI run of this exact commit
   and the plan in `docs/superpowers/plans/YYYY-MM-DD-<topic>.md`.
 - Specs are committed. Plans are never committed (`docs/superpowers/plans/` is git-ignored).
 - **Plan-only prompts** ("create a plan for...", "crea un plan para..."): only write the plan. No code, no app runs.
-- **Implement** only when explicitly asked ("implement the plan", "implementa el plan").
+- **Implement** when the user approves the plan or asks for it ("implement the plan", "implementa el plan").
 
 # Git
 

@@ -79,5 +79,5 @@ White is `S=0, V=1000`.
    `_restful_sign`, `_aes_gcm_encrypt`, `_aex_gcm_decrypt` from `tuya_sharing/customerapi.py` as they are.
 5. Revoke the session (`POST /v1.0/m/token/terminal/expire`) and drop it from memory.
 
-The Python flow worked twice with the real account; the Rust port is not proven yet. If it does not work, stop and ask.
+The Python flow worked twice with the real account; the Rust port (`crates/tuya-cloud`) paired the real strip through the app wizard in the v0.1.0 e2e test. If it does not work, stop and ask.
 Accepted risk: it uses Home Assistant's app registration (`client_id`); Tuya could cut it off (plan B: manual key, phase 2).
