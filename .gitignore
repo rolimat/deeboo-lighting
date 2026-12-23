@@ -11,3 +11,5 @@ recordings/
 # the app's debug session log
 session.log
 ui/.env
+# Added by code-review-graph
+.code-review-graph/
