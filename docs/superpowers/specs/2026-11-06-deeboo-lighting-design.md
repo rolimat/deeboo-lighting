@@ -470,9 +470,8 @@ ventanas no permite retener `terminate:`), así que ahí solo se salva lo que ya
 - **Audio:** captura de la entrada (por ejemplo, `cpal`). El análisis se hace con **filtros IIR por bandas y envolventes**,
   no con FFT (§13) *(mi decisión)*.
 - **Credenciales:** fichero `0600` (ver §6.7), sin Llavero.
-- **Skill de Rust para agentes:** `rust-engineer` de Jeffallan
-  (https://github.com/Jeffallan/claude-skills/tree/main/skills/rust-engineer), **la original**, no la adaptada de
-  MIDI Sync.
+- **Skills para agentes:** ninguna genérica de Rust. La `rust-engineer` de Jeffallan se retiró el 2026-12-23: era
+  conocimiento general y chocaba con los lints del workspace.
   - Las demás skills del repo (TDD, UI, flujo de desarrollo) se adaptan de las de MIDI Sync a este dominio.
   - Se añade una skill de dominio para Tuya y el formato de segmentos.
 - **Licencia:** GPL-3.0, como MIDI Sync *(mi decisión)*.

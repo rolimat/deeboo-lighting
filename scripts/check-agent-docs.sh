@@ -16,7 +16,6 @@ skills=(.claude/skills/*/SKILL.md)
 
 for f in "${skills[@]}"; do
   dir=$(basename "$(dirname "$f")")
-  [ "$dir" != rust-engineer ] || continue # vendored unchanged from upstream, see its SOURCE.md
   [ "$(wc -l < "$f")" -le 100 ] || err "$f is over 100 lines"
   name=$(sed -n 's/^name: *//p' "$f" | head -n1)
   desc=$(sed -n 's/^description: *//p' "$f" | head -n1)

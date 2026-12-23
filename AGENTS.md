@@ -41,19 +41,17 @@ just ship        # push and wait for the CI run of this exact commit
 # Documentation
 
 - Spec (Spanish, the authority): `docs/superpowers/specs/2026-11-06-deeboo-lighting-design.md`
-- Where the vendored `rust-engineer` skill differs, the workspace wins: edition 2024, no `unwrap`/`expect` outside tests, no new `unsafe`, checks through the `just` recipes.
 - Detailed conventions live in skills. Read only what your task needs
   (Claude Code loads them automatically; other agents open the `SKILL.md` first):
 
 ```
 .claude/skills/
-├── rust-engineer/          # Rust (original Jeffallan skill, unchanged; see SOURCE.md)
 ├── security/               # threat model + per-PR checklist (spec §12); read for any secret, network, IPC, CSP or dependency change
 ├── tuya-protocol/          # DP 61 format, fixtures, limits, Smart Life QR login (spec §5.2-5.5)
 ├── writing-tests/          # TDD, simulated time, fixtures, Vitest on the shared fake backend
 │   └── references/{rust-simulated-time.md, ui-vitest.md}
 ├── ui-code/                # anything in ui/: views, styles, copy
-│   └── references/styles-and-copy.md
+│   └── references/{styles-and-copy.md, editor-tabs.md}
 └── dev-workflow/           # Docker vs macOS, hooks, CI, releases
     └── references/docker-and-macos.md
 ```
